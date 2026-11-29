@@ -12,9 +12,14 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * What's playing on the computer, from any app (Spotify, Music, a YouTube tab...), for the Now
- * playing module, with play/pause and skip. macOS only: a small helper library shipped in the jar
- * (tools/now-playing) runs inside /usr/bin/perl, which macOS still lets read the system's Now
- * Playing info. It prints a line of JSON whenever something changes and takes commands on stdin.
+ * playing module, with play/pause and skip. Each system has its own helper, which prints a line
+ * whenever something changes and takes commands (toggle, next, previous) on stdin:
+ * - macOS: a small library shipped in the jar (tools/now-playing) runs inside /usr/bin/perl, which
+ *   macOS still lets read the system's Now Playing info. It prints JSON.
+ * - Windows: a PowerShell script reads the system media controls (the ones the volume flyout
+ *   shows). It prints JSON too.
+ * - Linux: a Bash loop around playerctl, which reads any MPRIS player. It prints the fields
+ *   separated by \u001f, or NO_PLAYERCTL when playerctl isn't installed.
  * Started only while the module is on; it ends with the game or when the module is turned off.
  */
 public final class NowPlaying {
@@ -29,8 +34,23 @@ public final class NowPlaying {
 
 	private NowPlaying() {}
 
+	/** Set when Linux has no playerctl to read players with. */
+	public static volatile boolean missingPlayerctl;
+
+	private static final String OS = System.getProperty("os.name", "").toLowerCase();
+	private static final boolean MAC = OS.contains("mac");
+	private static final boolean WINDOWS = OS.contains("win");
+	private static final boolean LINUX = OS.contains("linux") || OS.contains("bsd");
+
 	public static boolean supported() {
-		return System.getProperty("os.name", "").toLowerCase().contains("mac");
+		return MAC || WINDOWS || LINUX;
+	}
+
+	/** Why nothing can show, or null when it can. */
+	public static String problem() {
+		if (!supported()) return "Not available on this system";
+		if (missingPlayerctl) return "Install playerctl to show music";
+		return null;
 	}
 
 	/** Whether a track or video is loaded (playing or paused). An app with no title is just holding an idle session. */
@@ -87,10 +107,19 @@ public final class NowPlaying {
 		// Tries again in a few seconds if this one fails or the helper exits.
 		nextTry = System.currentTimeMillis() + 5000;
 		try {
-			File lib = extract();
-			ProcessBuilder pb = new ProcessBuilder("/usr/bin/perl", "-e",
-					"use DynaLoader; DynaLoader::dl_load_file($ARGV[0]) or die DynaLoader::dl_error();", lib.getAbsolutePath());
-			pb.environment().put("NOVEX_NOW_PLAYING", "1");
+			ProcessBuilder pb;
+			if (WINDOWS) {
+				byte[] script = WINDOWS_SCRIPT.getBytes(StandardCharsets.UTF_16LE);
+				pb = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+						"-EncodedCommand", java.util.Base64.getEncoder().encodeToString(script));
+			} else if (LINUX) {
+				pb = new ProcessBuilder("bash", "-c", LINUX_SCRIPT);
+			} else {
+				File lib = extract();
+				pb = new ProcessBuilder("/usr/bin/perl", "-e",
+						"use DynaLoader; DynaLoader::dl_load_file($ARGV[0]) or die DynaLoader::dl_error();", lib.getAbsolutePath());
+				pb.environment().put("NOVEX_NOW_PLAYING", "1");
+			}
 			pb.redirectErrorStream(true);
 			final Process p = pb.start();
 			process = p;
@@ -122,6 +151,14 @@ public final class NowPlaying {
 			BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
 			String line;
 			while ((line = in.readLine()) != null) {
+				if (line.equals("NO_PLAYERCTL")) {
+					missingPlayerctl = true;
+					continue;
+				}
+				if (LINUX && !line.startsWith("{")) {
+					readPlayerctl(line);
+					continue;
+				}
 				if (!line.startsWith("{")) continue;
 				try {
 					JsonObject o = new JsonParser().parse(line).getAsJsonObject();
@@ -141,6 +178,76 @@ public final class NowPlaying {
 			// The helper ended.
 		}
 	}
+
+	/** One playerctl line: status, player, position and length (microseconds), artist, title. */
+	private static void readPlayerctl(String line) {
+		missingPlayerctl = false;
+		String[] f = line.split("\u001f", -1);
+		if (f.length < 6) {
+			title = artist = app = "";
+			playing = false;
+			return;
+		}
+		title = f[5];
+		artist = f[4];
+		app = f[1].isEmpty() ? "" : Character.toUpperCase(f[1].charAt(0)) + f[1].substring(1);
+		playing = f[0].equals("Playing");
+		elapsed = micros(f[2]);
+		duration = micros(f[3]);
+		receivedAt = System.nanoTime();
+	}
+
+	private static double micros(String s) {
+		try {
+			return Long.parseLong(s.trim()) / 1e6;
+		} catch (NumberFormatException e) {
+			return 0;
+		}
+	}
+
+	/** Polls playerctl every second, printing a line when it changes, and runs commands from stdin. */
+	private static final String LINUX_SCRIPT =
+			"command -v playerctl >/dev/null || { echo NO_PLAYERCTL; exit 0; }\n"
+			+ "s=$'\\x1f'; last=x\n"
+			+ "while :; do\n"
+			+ "  now=$(playerctl metadata --format \"{{status}}$s{{playerName}}$s{{position}}$s{{mpris:length}}$s{{artist}}$s{{title}}\" 2>/dev/null)\n"
+			+ "  [ \"$now\" != \"$last\" ] && { printf '%s\\n' \"$now\"; last=$now; }\n"
+			+ "  if read -r -t 1 c; then case $c in toggle) playerctl play-pause;; next) playerctl next;; previous) playerctl previous;; esac\n"
+			+ "  elif [ $? -le 128 ]; then exit 0; fi\n"
+			+ "done\n";
+
+	/**
+	 * Reads Windows' media controls (any app that shows in the volume flyout) through WinRT,
+	 * printing JSON when it changes and running commands from stdin.
+	 */
+	private static final String WINDOWS_SCRIPT =
+			"$ErrorActionPreference = 'Stop'\n"
+			+ "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n"
+			+ "Add-Type -AssemblyName System.Runtime.WindowsRuntime\n"
+			+ "$asTask = [WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1\n"
+			+ "function Await($op, [Type]$type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $null = $t.Wait(-1); $t.Result }\n"
+			+ "$M = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]\n"
+			+ "$P = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType=WindowsRuntime]\n"
+			+ "$manager = Await ($M::RequestAsync()) $M\n"
+			+ "$in = [Console]::In; $read = $in.ReadLineAsync(); $last = ''\n"
+			+ "while ($true) {\n"
+			+ "  $s = $manager.GetCurrentSession()\n"
+			+ "  if ($read.IsCompleted) {\n"
+			+ "    $c = $read.Result; if ($null -eq $c) { break }\n"
+			+ "    if ($s) { switch ($c) { 'toggle' { $null = $s.TryTogglePlayPauseAsync() } 'next' { $null = $s.TrySkipNextAsync() } 'previous' { $null = $s.TrySkipPreviousAsync() } } }\n"
+			+ "    $read = $in.ReadLineAsync()\n"
+			+ "  }\n"
+			+ "  $o = [ordered]@{ title = ''; artist = ''; app = ''; playing = $false; elapsed = 0.0; duration = 0.0 }\n"
+			+ "  if ($s) {\n"
+			+ "    try { $p = Await ($s.TryGetMediaPropertiesAsync()) $P; $o.title = [string]$p.Title; $o.artist = [string]$p.Artist } catch {}\n"
+			+ "    $o.app = ([string]$s.SourceAppUserModelId -replace '\\.exe$', '' -replace '^.*!', '')\n"
+			+ "    $o.playing = [string]$s.GetPlaybackInfo().PlaybackStatus -eq 'Playing'\n"
+			+ "    $t = $s.GetTimelineProperties(); $o.elapsed = $t.Position.TotalSeconds; $o.duration = $t.EndTime.TotalSeconds\n"
+			+ "  }\n"
+			+ "  $j = $o | ConvertTo-Json -Compress\n"
+			+ "  if ($j -ne $last) { [Console]::Out.WriteLine($j); [Console]::Out.Flush(); $last = $j }\n"
+			+ "  Start-Sleep -Milliseconds 500\n"
+			+ "}\n";
 
 	/** The helper library, copied out of the jar into the temp folder once per game. */
 	private static File extract() throws Exception {

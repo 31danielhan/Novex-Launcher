@@ -203,6 +203,11 @@ impl AccountStore {
         }
     }
 
+    pub fn active(&self) -> Option<&StoredAccount> {
+        let active = self.data.active.as_deref()?;
+        self.data.accounts.iter().find(|a| a.account.uuid == active)
+    }
+
     pub fn active_mut(&mut self) -> Option<&mut StoredAccount> {
         let active = self.data.active.clone()?;
         self.data

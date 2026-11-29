@@ -32,6 +32,8 @@ export interface LoaderVersion {
   recommended: boolean;
 }
 
+export type GraphicsBackend = "default" | "opengl" | "vulkan";
+
 export interface Instance {
   id: string;
   name: string;
@@ -49,6 +51,7 @@ export interface Instance {
   useGameOptions: boolean;
   /** Installs the performance mods. Unset on older instances: they come with Novex Client, and always on Ornithe. */
   performanceMods?: boolean | null;
+  graphicsBackend?: GraphicsBackend;
 }
 
 export interface ModpackRef {
@@ -67,6 +70,7 @@ export interface InstancePatch {
   jvmArgs: string | null;
   useGameOptions?: boolean;
   performanceMods?: boolean;
+  graphicsBackend?: GraphicsBackend;
 }
 
 /** "Fabric 0.20.1 · 26.3" or "Vanilla 26.3". */
@@ -218,6 +222,18 @@ export interface AppUpdate {
   notes: string | null;
 }
 
+export interface SkinData {
+  /** Base64 PNG. */
+  png: string;
+  slim: boolean;
+}
+
+export interface LibrarySkin extends SkinData {
+  id: string;
+  name: string;
+  added: number;
+}
+
 export type BedrockClient = "latite" | "custom";
 
 export interface BedrockConfig {
@@ -288,6 +304,15 @@ export const api = {
   /** Why Novex Client can't run on this version and loader, or null if it can. */
   clientUnsupported: (version: string, loader: LoaderKind) =>
     call<string | null>("client_unsupported", { version, loader }),
+  skinLookup: (name: string) => call<SkinData | null>("skin_lookup", { name }),
+  skinCurrent: () => call<SkinData | null>("skin_current"),
+  skinLibrary: () => call<LibrarySkin[]>("skin_library"),
+  skinLibraryAdd: (name: string, png: string, slim: boolean) =>
+    call<Omit<LibrarySkin, "png">>("skin_library_add", { name, png, slim }),
+  skinLibraryRemove: (id: string) => call<void>("skin_library_remove", { id }),
+  skinApply: (png: string, slim: boolean) => call<string>("skin_apply", { png, slim }),
+  skinReadFile: (path: string) => call<string>("skin_read_file", { path }),
+  skinWriteFile: (path: string, png: string) => call<void>("skin_write_file", { path, png }),
   bedrockStatus: () => call<BedrockStatus>("bedrock_status"),
   bedrockSetConfig: (config: BedrockConfig) => call<BedrockStatus>("bedrock_set_config", { config }),
   bedrockLaunch: () => call<string>("bedrock_launch"),
@@ -331,6 +356,7 @@ export const api = {
   saveSettings: (settings: Settings) => call<Settings>("settings_set", { settings }),
   setTemplate: (instanceId: string, includeConfig: boolean) =>
     call<Settings>("game_template_set", { instanceId, includeConfig }),
+  applyGamePresets: (instanceId: string) => call<void>("game_presets_apply", { instanceId }),
   clearTemplate: () => call<Settings>("game_template_clear"),
 };
 

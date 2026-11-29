@@ -27,6 +27,8 @@ const hud: OptionsPage = {
     { kind: "toggle", id: "keystrokes", label: "Keystrokes", def: true },
     { kind: "toggle", id: "armor", label: "Armor status", def: true },
     { kind: "toggle", id: "effects", label: "Potion effects", def: true },
+    { kind: "toggle", id: "keybinds", label: "Keybinds", def: true },
+    { kind: "toggle", id: "minimap", label: "Minimap", def: false },
     { kind: "toggle", id: "titleButton", label: "Title screen button", def: true },
   ],
 };
@@ -63,6 +65,7 @@ const gameplay: OptionsPage = {
     { kind: "toggle", id: "zoom", label: "Zoom", def: true },
     { kind: "toggle", id: "motionBlur", label: "Motion blur", def: false },
     { kind: "toggle", id: "cameraStabilize", label: "Camera stabilize", def: false },
+    { kind: "toggle", id: "hitboxes", label: "Hitboxes", def: false },
     { kind: "toggle", id: "fullbright", label: "Fullbright", def: false },
   ],
 };
@@ -102,6 +105,8 @@ export const moduleOptions: Record<string, GameOption[]> = {
   ],
   armor: [size("armor", "Size")],
   effects: [size("effects", "Size")],
+  keybinds: [size("keybinds", "Size")],
+  minimap: [size("minimap", "Size")],
   zoom: [{ kind: "cycle", id: "zoomFactor", label: "Zoom strength", def: 4, values: [[2, "2×"], [4, "4×"], [8, "8×"]] }],
   motionBlur: [
     { kind: "slider", id: "motionBlurStrength", label: "Motion blur strength", def: 50, min: 0, max: 100, step: 5, show: pct },

@@ -1,11 +1,13 @@
 import { t } from "../i18n";
 import {
+  ArrowUpCircle,
   Blocks,
   Boxes,
   Compass,
   Gamepad2,
   LayoutGrid,
   Settings,
+  Shirt,
   Swords,
   type LucideIcon,
 } from "lucide-react";
@@ -19,9 +21,11 @@ const items: { id: Screen; label: string; icon: LucideIcon; beta?: boolean }[] =
   { id: "home", label: "Home", icon: LayoutGrid },
   { id: "instances", label: "Instances", icon: Boxes },
   { id: "browse", label: "Browse", icon: Compass },
+  { id: "skins", label: "Skins", icon: Shirt },
   { id: "client", label: "Novex Client", icon: Swords },
   { id: "bedrock", label: "Bedrock", icon: Blocks, beta: true },
   { id: "game", label: "Game settings", icon: Gamepad2 },
+  { id: "updates", label: "Updates", icon: ArrowUpCircle },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
@@ -38,9 +42,9 @@ function NavButton({ id, label, icon: Icon, beta }: { id: Screen; label: string;
       }}
       aria-current={active ? "page" : undefined}
       className={cx(
-        "nudge relative flex h-9 w-full items-center gap-3 rounded-lg px-3 text-[13px] font-medium transition",
+        "relative flex h-9 w-full items-center gap-3 rounded-lg px-3 text-[13px] font-medium transition",
         active
-          ? "glass shadow-card bg-surface text-fg before:absolute before:inset-y-2 before:-left-3 before:w-[3px] before:rounded-r before:bg-accent"
+          ? "bg-accent/10 text-fg"
           : "text-muted hover:bg-fg/[0.05] hover:text-fg",
       )}
     >
@@ -62,7 +66,7 @@ function ActiveInstances() {
   const active = instances.filter((i) => statusOf(status, i.id).state !== "idle");
   if (!active.length) return null;
   return (
-    <div className="ml-[22px] mt-1 flex animate-[rise_220ms_cubic-bezier(0.2,0.8,0.2,1)] flex-col gap-0.5 border-l border-fg/10 pl-2">
+    <div className="ml-[22px] mt-1 flex flex-col gap-0.5 border-l border-fg/10 pl-2">
       {active.map((inst) => {
         const phase = gamePhase(statusOf(status, inst.id), logs[inst.id]);
         const busy = phase === "saving" || phase === "closing" || phase === "preparing" || phase === "loading";
@@ -76,7 +80,7 @@ function ActiveInstances() {
             }}
             aria-current={current ? "page" : undefined}
             className={cx(
-              "nudge flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] transition",
+              "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] transition",
               current ? "bg-surface font-medium text-fg shadow-card" : "text-muted hover:bg-fg/[0.05] hover:text-fg",
             )}
           >
@@ -102,10 +106,10 @@ const phaseShort: Record<Phase, string> = {
 
 export function Sidebar() {
   return (
-    <nav data-tauri-drag-region className="titlebar-inset flex w-56 shrink-0 flex-col px-3 pb-4 pt-5">
-      <div data-tauri-drag-region className="mb-6 flex items-center gap-2.5 px-2">
-        <img src={logo} alt="" draggable={false} className="pointer-events-none h-8 w-8" />
-        <span className="display pointer-events-none text-[19px] font-bold">Novex</span>
+    <nav data-tauri-drag-region className="titlebar-inset flex w-48 shrink-0 flex-col border-r border-line/10 bg-surface/50 px-3 pb-4 pt-5">
+      <div data-tauri-drag-region className="mb-4 flex items-center gap-2 px-2">
+        <img src={logo} alt="" draggable={false} className="pointer-events-none h-6 w-6" />
+        <span className="pointer-events-none text-base font-semibold">Novex</span>
       </div>
       <div className="flex flex-col gap-1">
         {items.map((i) => (

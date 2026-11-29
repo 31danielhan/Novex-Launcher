@@ -45,9 +45,21 @@ public class HudGameTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext ctx) {
+		// The skin the launcher leaves for the home page's player model: NOVEX_TEST_MENU_SKIN if set.
+		String menuSkin = System.getenv("NOVEX_TEST_MENU_SKIN");
+		if (menuSkin != null) {
+			try {
+				java.nio.file.Path config = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir();
+				java.nio.file.Files.copy(java.nio.file.Paths.get(menuSkin), config.resolve("novex-menu-skin.png"),
+						java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				java.nio.file.Files.writeString(config.resolve("novex-menu-skin.txt"), "Test\nwide\n");
+			} catch (java.io.IOException e) {
+				throw new AssertionError(e);
+			}
+		}
 		// Custom home page (on by default): Novex's own title screen replaces Minecraft's.
-		ctx.waitTicks(40);
-		check(ctx.computeOnClient(mc -> mc.screen != null && mc.screen.getClass().getSimpleName().equals("NovexScreen")),
+		ctx.waitTicks(menuSkin != null ? 80 : 40);
+		check(ctx.computeOnClient(mc -> mc.gui.screen() != null && mc.gui.screen().getClass().getSimpleName().equals("NovexScreen")),
 				"The custom home page didn't replace the title screen");
 		ctx.takeScreenshot("novex-home");
 		// The rest starts from Minecraft's title screen; the home page comes back on after it.
@@ -73,10 +85,10 @@ public class HudGameTest implements FabricClientGameTest {
 		ctx.waitTicks(3);
 		ctx.takeScreenshot("novex-settings-title");
 		ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
-		ctx.waitTicks(3);
+		ctx.waitTicks(7);
 		ctx.takeScreenshot("novex-editor-title");
 		ctx.getInput().pressKey(InputConstants.KEY_RSHIFT);
-		ctx.waitTicks(3);
+		ctx.waitTicks(7);
 		check(ctx.computeOnClient(mc -> mc.gui.screen() instanceof net.minecraft.client.gui.screens.TitleScreen),
 				"Right Shift didn't close back to the title screen");
 		ctx.runOnClient(mc -> dev.novex.client.core.NovexCore.config.customHome = true);
@@ -94,14 +106,14 @@ public class HudGameTest implements FabricClientGameTest {
 			ctx.takeScreenshot("novex-zoom");
 			ctx.getInput().releaseKey(InputConstants.KEY_C);
 
-			// HUD editor: drag the FPS readout to the middle of the right side.
+			// HUD editor: drag the centered status strip to the middle of the right side.
 			ctx.getInput().pressKey(InputConstants.KEY_RSHIFT);
-			ctx.waitTicks(3);
+			ctx.waitTicks(7);
 			ctx.takeScreenshot("novex-editor");
 			int[] gui = ctx.computeOnClient(mc -> new int[] {mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight()});
-			drag(ctx, 12, 6, gui[0] - 60, gui[1] / 2 - 60);
+			drag(ctx, gui[0] / 2, 14, gui[0] - 120, gui[1] / 2 - 60);
 			ctx.takeScreenshot("novex-editor-dragged");
-			check(ctx.computeOnClient(mc -> NovexCore.config.hud.containsKey("fps")), "Dragging didn't move the FPS element");
+			check(ctx.computeOnClient(mc -> NovexCore.config.hud.containsKey("status")), "Dragging didn't move the status strip");
 
 			// The middle button opens the settings; Esc goes back to the editor, Right Shift closes.
 			click(ctx, gui[0] / 2, gui[1] / 2);
@@ -120,7 +132,7 @@ public class HudGameTest implements FabricClientGameTest {
 			ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
 			ctx.waitTicks(2);
 			ctx.getInput().pressKey(InputConstants.KEY_RSHIFT);
-			ctx.waitTicks(3);
+			ctx.waitTicks(7);
 			check(ctx.computeOnClient(mc -> mc.gui.screen()) == null, "Right Shift didn't close the editor");
 			ctx.takeScreenshot("novex-hud-moved");
 

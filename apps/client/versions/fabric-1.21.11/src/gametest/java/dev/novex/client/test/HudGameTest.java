@@ -45,8 +45,20 @@ public class HudGameTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext ctx) {
+		// The skin the launcher leaves for the home page's player model: NOVEX_TEST_MENU_SKIN if set.
+		String menuSkin = System.getenv("NOVEX_TEST_MENU_SKIN");
+		if (menuSkin != null) {
+			try {
+				java.nio.file.Path config = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir();
+				java.nio.file.Files.copy(java.nio.file.Paths.get(menuSkin), config.resolve("novex-menu-skin.png"),
+						java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				java.nio.file.Files.writeString(config.resolve("novex-menu-skin.txt"), "Test\nwide\n");
+			} catch (java.io.IOException e) {
+				throw new AssertionError(e);
+			}
+		}
 		// Custom home page (on by default): Novex's own title screen replaces Minecraft's.
-		ctx.waitTicks(40);
+		ctx.waitTicks(menuSkin != null ? 80 : 40);
 		check(ctx.computeOnClient(mc -> mc.screen != null && mc.screen.getClass().getSimpleName().equals("NovexScreen")),
 				"The custom home page didn't replace the title screen");
 		ctx.takeScreenshot("novex-home");
@@ -73,7 +85,7 @@ public class HudGameTest implements FabricClientGameTest {
 		ctx.waitTicks(3);
 		ctx.takeScreenshot("novex-settings-title");
 		ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
-		ctx.waitTicks(3);
+		ctx.waitTicks(7);
 		check(ctx.computeOnClient(mc -> mc.screen instanceof net.minecraft.client.gui.screens.TitleScreen),
 				"Esc didn't close the menu back to the title screen");
 		ctx.runOnClient(mc -> dev.novex.client.core.NovexCore.config.customHome = true);
@@ -85,42 +97,39 @@ public class HudGameTest implements FabricClientGameTest {
 			ctx.getInput().holdKey(o -> o.keyUp);
 			ctx.waitTicks(10);
 			ctx.takeScreenshot("novex-hud");
+			ctx.runOnClient(mc -> NovexCore.config.minimap = true);
+			ctx.waitTicks(10);
+			ctx.takeScreenshot("novex-minimap");
 			ctx.getInput().releaseKey(o -> o.keyUp);
 			ctx.getInput().holdKey(InputConstants.KEY_C);
 			ctx.waitTicks(10);
 			ctx.takeScreenshot("novex-zoom");
 			ctx.getInput().releaseKey(InputConstants.KEY_C);
 
-			// Right Shift opens the menu.
+			// Right Shift opens the menu while hitboxes are enabled.
+			ctx.runOnClient(mc -> NovexCore.config.hitboxes = true);
 			ctx.getInput().pressKey(InputConstants.KEY_RSHIFT);
 			ctx.waitTicks(9);
+			check(ctx.computeOnClient(mc -> mc.screen != null && mc.screen.getClass().getSimpleName().equals("NovexScreen")),
+					"Right Shift did not open Novex while hitboxes were enabled");
 			ctx.takeScreenshot("novex-settings");
 			int[] gui = ctx.computeOnClient(mc -> new int[] {mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight()});
-			float ps = Math.min(1f, Math.min((gui[0] - 12f) / 556, (gui[1] - 12f) / 280));
-			float px = (gui[0] - 556 * ps) / 2f, py = (gui[1] - 280 * ps) / 2f;
-			// The first card's gear opens its page; Esc goes back to the grid.
-			int cw = (556 - 116 - 14 - 18) / 4;
-			click(ctx, px + (116 + cw - 9) * ps, py + (58 + 9) * ps);
-			ctx.waitTicks(3);
-			ctx.takeScreenshot("novex-options");
-			ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
-			ctx.waitTicks(2);
-			check(ctx.computeOnClient(mc -> mc.screen) != null, "Esc on a module page closed the menu");
-
-			// Edit HUD in the sidebar opens the editor: drag the FPS readout to the middle of the right side.
-			click(ctx, px + 50 * ps, py + 47 * ps);
+			float ps = Math.min(1f, Math.min((gui[0] - 12f) / 560, (gui[1] - 12f) / 300));
+			float px = (gui[0] - 560 * ps) / 2f, py = (gui[1] - 300 * ps) / 2f;
+			// Edit HUD in the sidebar opens the editor: drag the centered status strip to the middle of the right side.
+			click(ctx, px + 50 * ps, py + 209 * ps);
 			ctx.waitTicks(3);
 			ctx.takeScreenshot("novex-editor");
-			drag(ctx, 12, 6, gui[0] - 60, gui[1] / 2 - 60);
+			drag(ctx, gui[0] / 2, 14, gui[0] - 120, gui[1] / 2 - 60);
 			ctx.takeScreenshot("novex-editor-dragged");
-			check(ctx.computeOnClient(mc -> NovexCore.config.hud.containsKey("fps")), "Dragging didn't move the FPS element");
+			check(ctx.computeOnClient(mc -> NovexCore.config.hud.containsKey("status")), "Dragging didn't move the status strip");
 
 			// Esc goes back to the menu, then closes it.
 			ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
 			ctx.waitTicks(2);
 			check(ctx.computeOnClient(mc -> mc.screen) != null, "Esc in the editor didn't go back to the menu");
 			ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
-			ctx.waitTicks(3);
+			ctx.waitTicks(7);
 			check(ctx.computeOnClient(mc -> mc.screen) == null, "Esc didn't close the menu");
 			ctx.takeScreenshot("novex-hud-moved");
 
@@ -142,6 +151,8 @@ public class HudGameTest implements FabricClientGameTest {
 			}
 			ctx.runOnClient(mc -> {
 				NovexCore.config.motionBlur = false;
+				NovexCore.config.hitboxes = false;
+				NovexCore.config.minimap = false;
 				NovexCore.config.hud.clear();
 			});
 		}

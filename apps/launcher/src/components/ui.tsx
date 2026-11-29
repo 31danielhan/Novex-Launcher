@@ -15,10 +15,10 @@ export function Button({
   return (
     <button
       className={cx(
-        "lift inline-flex h-9 items-center justify-center gap-2 rounded-md px-3.5 text-[13px] font-medium",
+        "inline-flex h-9 items-center justify-center gap-2 rounded-md px-3.5 text-[13px] font-medium",
         "disabled:cursor-not-allowed disabled:opacity-40",
-        variant === "primary" && "press bg-accent text-accent-fg hover:brightness-110",
-        variant === "subtle" && "hairline press border bg-surface text-fg hover:bg-raised",
+        variant === "primary" && "bg-accent text-accent-fg hover:brightness-110",
+        variant === "subtle" && "hairline border bg-surface text-fg hover:bg-raised",
         variant === "ghost" && "text-muted hover:bg-fg/5 hover:text-fg",
         className,
       )}
@@ -94,8 +94,8 @@ export function Toggle({
     >
       <span
         className={cx(
-          "absolute top-1 h-4 w-4 rounded-full bg-white shadow transition-all",
-          checked ? "left-5" : "left-1",
+          "absolute left-1 top-1 h-4 w-4 rounded-full bg-white shadow transition-transform duration-150 ease-out motion-reduce:transition-none",
+          checked ? "translate-x-4" : "translate-x-0",
         )}
       />
     </button>

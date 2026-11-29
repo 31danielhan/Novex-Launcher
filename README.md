@@ -47,13 +47,19 @@ Several Microsoft accounts can be added; click one in Accounts to switch.
 
 Each Minecraft version gets the Java it needs (8, 17, 21 or 25), downloaded automatically from Mojang. Where Mojang has no Java for the computer (Linux on ARM, for example), the same version comes from [Eclipse Temurin](https://adoptium.net), checked against its published SHA-256. A custom Java path in Settings or on an instance overrides this.
 
+## Performance
+
+**Game Settings → Video Settings → Apply FPS Boost** reduces render and simulation distances, lowers effects and removes the foreground frame cap for instances that use launcher game settings. **Instance Settings → Graphics API** lets you prefer Vulkan on Minecraft 26.2 and later after the instance has launched once. Minecraft manages GPU compatibility and fallback. Fabric 1.21.11 uses the newer C2ME build for chunk work.
+
 ## Bedrock (beta)
 
 The Bedrock page starts Minecraft: Bedrock Edition on Windows, installed from the Microsoft Store or the Xbox app (Novex never downloads the game). With the client turned on, it loads [Latite](https://github.com/LatiteClient/Latite), downloaded from its official GitHub release and checked against GitHub's SHA-256, or a DLL of your own. Only 64-bit Windows DLLs are loaded, copied into Novex's folder first, and only into `Minecraft.Windows.exe` (`apps/launcher/src-tauri/src/bedrock.rs`). On macOS and Linux the page says Bedrock is only available on Windows.
 
 ## Novex Client
 
-`apps/client/` is Novex Client, a client-side HUD mod: FPS, CPS, ping, coordinates, keystrokes, armor and potion HUDs, toggle sprint, zoom and motion blur. The 1.8.9 build adds 1.7 block hit and eating animations, damage tilt and FOV effect switches, a cleaner scoreboard sidebar and a build height warning. Right Shift opens and closes its menu in game; settings live in `config/novex-client.json`. It works alongside Sodium and Embeddium.
+`apps/client/` is Novex Client, a client-side HUD mod: FPS, CPS, ping, coordinates, keystrokes, armor and potion HUDs, toggle sprint, zoom, motion blur, and a box-only hitbox overlay with adjustable color and opacity. The 1.8.9 build adds 1.7 block hit and eating animations, damage tilt and FOV effect switches, a cleaner scoreboard sidebar and a build height warning. Right Shift opens and closes its menu in game; settings live in `config/novex-client.json`. It works alongside Sodium and Embeddium.
+
+The HUD puts the Novex status strip and now playing at the top center, keybinds at the upper right, potion effects on the left, and coordinates near the bottom left. The target card shows the health of the entity under the crosshair. Enable **Minimap** in the HUD modules to see a north-up view of nearby loaded terrain with your heading. Use **Edit HUD** to move and resize the widgets.
 
 | Loader | Minecraft versions |
 |---|---|
@@ -177,7 +183,9 @@ Novex Launcher and Novex Client are free software under the [GNU General Public 
 - [Ornithe](https://ornithemc.net) (Fabric Loader for old versions) runs the 1.8.9 Ornithe build. Its 1.8.9 launch profile comes from Polyfrost's metadata server, the same one OneClient uses, which runs the game on Java 25 with [Legacy Fabric](https://legacyfabric.net)'s LWJGL 2. The 1.8.9 Ornithe build compiles against names made by joining Ornithe's Calamus intermediary with MCP stable 22.
 - 1.8.9 performance mods, downloaded from their authors' Modrinth or GitHub pages when Novex Client is installed: [Pylon](https://modrinth.com/mod/pylon) (LWJGL 3), [Slipstream](https://modrinth.com/mod/slipstream), [Exploint](https://modrinth.com/mod/exploint), [Async Logger](https://modrinth.com/mod/asynclogger), [Legacy Dynamic FPS](https://modrinth.com/mod/dynamic-fps), [Windows Priority Boost](https://modrinth.com/mod/windows-priority-boost), Polyfrost's [Argentum, Argentum Extras, Cera](https://github.com/Polyfrost/Argentum) and [Sarcio](https://github.com/Polyfrost/Sarcio), and [SoundFix](https://github.com/saadndm/soundfix). Novex doesn't ship any of them.
 - [Monocraft](https://github.com/IdreesInc/Monocraft) by Idrees Hassan (SIL Open Font License 1.1): the Minecraft theme's font.
-- [Poppins](https://github.com/itfoundry/Poppins) by Indian Type Foundry (SIL Open Font License 1.1): the in-game menu and Poly theme font.
+- [Poppins](https://github.com/itfoundry/Poppins) by Indian Type Foundry (SIL Open Font License 1.1): the launcher's Poly theme font.
+- [Inter](https://github.com/rsms/inter) by Rasmus Andersson (SIL Open Font License 1.1): the in-game menu font.
+- [WalksyLib](https://github.com/Walksy/WalksyLib) by Walksy (MIT): the style the in-game menu follows (frosted panel, grouped rows, blue switches, pill controls).
 - [Lucide](https://lucide.dev) (ISC License): the in-game menu's line icons, shipped as a font cut down to the icons Novex uses.
 - [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter): the idea behind the Now playing module's macOS helper (`apps/client/tools/now-playing`), which reads what's playing by loading a small library into `/usr/bin/perl`. Novex's helper is its own code.
 - [Latite](https://github.com/LatiteClient/Latite): the Bedrock client Novex can download and load on Windows. Novex doesn't ship it.

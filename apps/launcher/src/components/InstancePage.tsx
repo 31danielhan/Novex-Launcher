@@ -1,3 +1,4 @@
+import { RemoteIcon } from "./RemoteIcon";
 import { t } from "../i18n";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -34,7 +35,6 @@ import { inputClass } from "./Dialog";
 import { InstanceIcon, PlayButton, ProgressBar } from "./InstanceCard";
 import { InstanceSettings } from "./InstanceSettings";
 import { LiveSession } from "./LiveSession";
-import { PageBackdrop } from "./VersionArt";
 import { companions } from "../screens/Client";
 import { FolderButton, playTime } from "../screens/Home";
 import { Badge, Button, Card, EmptyState, Toggle, cx } from "./ui";
@@ -61,20 +61,7 @@ export function ProjectIcon({
   title: string;
   size?: number;
 }) {
-  const [broken, setBroken] = useState(false);
-  if (url && !broken) {
-    return (
-      <img
-        src={url}
-        alt=""
-        loading="lazy"
-        onError={() => setBroken(true)}
-        className="shrink-0 rounded-lg bg-raised object-cover"
-        style={{ width: size, height: size }}
-      />
-    );
-  }
-  return (
+  const fallback = (
     <div
       className="slot grid shrink-0 place-items-center rounded-lg bg-raised font-semibold text-muted"
       style={{ width: size, height: size, fontSize: size * 0.38 }}
@@ -82,6 +69,7 @@ export function ProjectIcon({
       {title[0] ?? "?"}
     </div>
   );
+  return url ? <RemoteIcon key={url} url={url} size={size} lazy fallback={fallback} /> : fallback;
 }
 
 /** Novex Client for this instance: a switch, plus Update when a newer build is bundled. */
@@ -452,7 +440,6 @@ export function InstancePage({ inst }: { inst: Instance }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageBackdrop version={inst.version} />
       <button
         onClick={() => openContent(null)}
         className="flex w-fit items-center gap-1.5 rounded-md px-2 py-1 -ml-2 text-[13px] text-muted transition hover:bg-fg/5 hover:text-fg"
@@ -484,6 +471,14 @@ export function InstancePage({ inst }: { inst: Instance }) {
           >
             {t("Logs")}
           </Button>
+          <Button
+            variant="ghost"
+            icon={Trash2}
+            aria-label={t("Delete")}
+            title={t("Delete")}
+            onClick={() => useLauncher.getState().openDelete(inst.id)}
+            className="hover:text-danger"
+          />
           <PlayButton inst={inst} large />
         </div>
         <ProgressBar s={s} />

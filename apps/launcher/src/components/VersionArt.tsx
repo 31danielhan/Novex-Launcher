@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
 import { api, inTauri } from "../lib/api";
 import { cx } from "./ui";
 
@@ -244,17 +243,4 @@ export function VersionArt({ version, className }: { version: string; className?
 /** The scene as a banner across the top of a card with p-5 padding. */
 export function ArtBanner({ version }: { version: string }) {
   return <VersionArt version={version} className="-mx-5 -mt-5 mb-4 h-40 rounded-t-xl" />;
-}
-
-/** The scene behind a whole page. Portaled out because the page's entrance animation would trap a fixed element. */
-export function PageBackdrop({ version }: { version: string }) {
-  return createPortal(
-    <div aria-hidden className="pointer-events-none fixed inset-0 z-[-1]">
-      <VersionArt version={version} className="absolute inset-0 animate-[fade_300ms_ease-out]" />
-      {/* Fades the art behind the sidebar and title row, where text sits directly on it. */}
-      <div className="absolute inset-0 bg-gradient-to-r from-bg from-[210px] via-bg/60 via-[340px] to-bg/40" />
-      <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-bg from-40% to-transparent" />
-    </div>,
-    document.body,
-  );
 }

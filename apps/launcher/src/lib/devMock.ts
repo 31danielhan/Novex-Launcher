@@ -23,6 +23,7 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has("mock")) {
     accounts_list: () => ({ accounts: [], active: null }),
     settings_get: () => settings,
     settings_set: (a) => (settings = a.settings as Record<string, unknown>),
+    game_presets_apply: () => undefined,
     game_template_set: (a) => (settings = { ...settings, template: { name: instances.find((i) => i.id === a.instanceId)?.name, version: "26.3", includeConfig: a.includeConfig } }),
     game_template_clear: () => (settings = { ...settings, template: null }),
     "plugin:event|listen": () => 1,

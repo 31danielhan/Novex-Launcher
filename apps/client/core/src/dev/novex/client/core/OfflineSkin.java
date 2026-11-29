@@ -20,6 +20,11 @@ public final class OfflineSkin {
 		dir = configDir;
 	}
 
+	/** The game's config folder, where the launcher leaves skins; null before startup. */
+	static Path configDir() {
+		return dir;
+	}
+
 	/** The PNG, or null if this account has no skin here. */
 	public static byte[] image() {
 		try {

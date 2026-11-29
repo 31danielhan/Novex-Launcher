@@ -3,6 +3,7 @@
 	"package": "dev.novex.client.mixin",
 	"compatibilityLevel": "JAVA_8",
 	"client": [
+		"HitboxMixin",
 		"RenderManagerMixin",
 		"EffectRendererMixin",
 		"MinecraftMixin",

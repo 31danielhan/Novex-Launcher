@@ -178,7 +178,7 @@ function ContentSources({ s, save }: SettingsProps) {
   );
 }
 
-function Updates({ s, save }: SettingsProps) {
+export function UpdateControls({ s, save }: SettingsProps) {
   const { checkForUpdates, available, applyUpdate, updating } = useLauncher();
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [checking, setChecking] = useState(false);
@@ -276,7 +276,7 @@ function Updates({ s, save }: SettingsProps) {
   );
 }
 
-type Tab = "general" | "java" | "content" | "updates" | "about";
+type Tab = "general" | "java" | "content" | "about";
 
 export function SettingsScreen() {
   const {
@@ -306,7 +306,6 @@ export function SettingsScreen() {
             { value: "general", label: t("General") },
             { value: "java", label: t("Java") },
             { value: "content", label: t("Content") },
-            { value: "updates", label: t("Updates") },
             { value: "about", label: t("About") },
           ]}
         />
@@ -413,7 +412,6 @@ export function SettingsScreen() {
       )}
       {tab === "java" && <JavaSettings {...settings} />}
       {tab === "content" && <ContentSources {...settings} />}
-      {tab === "updates" && <Updates {...settings} />}
       {tab === "about" && (
         <>
           <Card>

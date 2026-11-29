@@ -10,20 +10,27 @@ import java.util.List;
  * through {@link Gfx}.
  *
  * It moves: the logo drifts down into place as it fades in and the buttons follow one after another;
- * a purple glow breathes behind the logo; a hovered button's icon nudges over; and a click sends a
+ * a hovered button's icon nudges over, and a click sends a
  * ripple out from the cursor before the button acts.
  */
 final class HomeMenu {
 	private static final int CARD = 0xE611171C, LINE = 0x1AFFFFFF, TEXT = 0xFFD5DBFF, SOFT = 0xFFB4B9D6,
 			MUTED = 0xFF757883, ON = 0xFF2B4BFF;
 	private static final int BUTTON = 22;
+	/** The buttons' glass tint, at rest and hovered. */
+	private static final int GLASS = 0x2EFFFFFF, GLASS_HOT = 0x4DFFFFFF;
 	/** Seconds: the intro, each button's delay after the one before, and the ripple before a click acts. */
-	private static final float INTRO = 0.6f, STAGGER = 0.07f, RIPPLE = 0.4f, ACT_AFTER = 0.16f;
+	private static final float INTRO = 0.75f, STAGGER = 0.07f, RIPPLE = 0.4f, ACT_AFTER = 0.16f;
 
 	private final ClientGui owner;
 	private final List<int[]> hits = new ArrayList<int[]>();
 	private final List<Runnable> actions = new ArrayList<Runnable>();
 	private final float[] fades = new float[8];
+	private final PlayerModel player = new PlayerModel();
+	/** The Novex home switch: its thumb's slide (1 is on) and whether it's been turned off. */
+	private float knob = 1f;
+	private boolean switchingOff;
+	private final boolean[] hovered = new boolean[6];
 	private long last, opened;
 
 	/** The last click: which button, where, when; and the action waiting for its ripple. */
@@ -57,21 +64,17 @@ final class HomeMenu {
 
 		// Minecraft's layout: the logo centred near the top, a column of buttons under it, and
 		// Options and Quit side by side at the bottom of the column.
-		g.fill(0, 0, g.width(), g.height(), SettingsPanel.alpha(0x30000000, ease(time / INTRO)));
+		MenuTheme theme = MenuTheme.current();
+		theme.backdrop(g, 1f);
 		int cx = g.width() / 2, top = g.height() / 4;
 
 		// The Novex logo: the launcher's mark and the letter-spaced wordmark, centred together. It
-		// drifts down into place as it fades in; then a glow behind the mark slowly breathes.
+		// drifts down into place as it fades in.
 		float in = ease(time / INTRO);
 		float big = 2f;
 		int word = SettingsPanel.spacedWidth(g, "NOVEX", 1);
 		float total = 16 * big + 8 + word * big;
 		float lx = cx - total / 2f, ly = top - 30 - 10 * (1 - in);
-		// A slow, smooth breath: eased at both ends so it never snaps between brighter and dimmer.
-		float wave = 0.5f + 0.5f * (float) Math.sin(time * 1.1);
-		float breathe = wave * wave * (3 - 2 * wave);
-		Shapes.glow(g, lx + 3, ly + 3, lx + 16 * big - 3, ly + 16 * big - 3, 8, 12,
-				SettingsPanel.alpha(0xCC6D3FD9, in * (0.45f + 0.35f * breathe)));
 		if (in > 0.05f) SettingsPanel.logo(g, lx, ly, 16 * big);
 		g.push(lx + 16 * big + 8, ly + 16 * big / 2f - 4 * big, big);
 		text(g, "NOVEX", 0, 0, TEXT, in, true);
@@ -86,6 +89,19 @@ final class HomeMenu {
 		button(g, 3, "Options", Icons.SETTINGS, bx, y, half, mx, my, dt, time, ClientGui.Action.OPTIONS);
 		button(g, 4, "Quit Game", Icons.POWER, bx + bw - half, y, half, mx, my, dt, time, ClientGui.Action.QUIT);
 
+		// The player on the right, head to waist, standing on the bottom edge. Left out when the
+		// screen is too narrow to fit it beside the buttons.
+		float size = Math.max(3f, Math.min(12f, g.height() * 0.6f / 21f));
+		float room = g.width() - (bx + bw) - 8;
+		if (room < 22 * size) size = room / 22f;
+		if (size >= 3f) {
+			float px = Math.max(bx + bw + 8 + 11 * size, g.width() * 0.78f);
+			px = Math.min(px, g.width() - 11 * size - 2);
+			player.draw(g, px, g.height() - 13 * size, size, mx, my, dt, ease((time - 0.2f) / INTRO));
+		}
+
+		homeSwitch(g, mx, my, dt, ease((time - 0.3f) / INTRO));
+
 		text(g, Lang.tr("Novex Client"), 2, g.height() - 10, MUTED, ease((time - 0.5f) / INTRO), false);
 	}
 
@@ -95,11 +111,21 @@ final class HomeMenu {
 		float in = ease((time - 0.12f - i * STAGGER) / INTRO);
 		int y = y0 + Math.round(12 * (1 - in));
 		boolean hot = in > 0.9f && mx >= x && mx < x + w && my >= y && my < y + BUTTON;
-		fades[i] += ((hot ? 1f : 0f) - fades[i]) * Math.min(1f, dt * 10f);
+		hover(i, hot);
+		fades[i] += ((hot ? 1f : 0f) - fades[i]) * Math.min(1f, dt * 16f);
 		float f = fades[i];
 		if (in > 0.01f) {
-			Shapes.round(g, x, y, x + w, y + BUTTON, 5, SettingsPanel.alpha(SettingsPanel.mix(CARD, ON, f), in));
-			Shapes.outline(g, x, y, x + w, y + BUTTON, 5, 1, SettingsPanel.alpha(SettingsPanel.mix(LINE, 0x66FFFFFF, f), in));
+			// Glass, like the settings menu: a frosted tint that brightens and lifts a little on hover,
+			// with a soft glow under it.
+			float lift = 1.5f * f;
+			float top = y - lift;
+			if (f > 0.02f) Shapes.shadow(g, x, top + 1, x + w, top + BUTTON + 1, 6, 4, SettingsPanel.alpha(0x40000000, f * in));
+			int tint = SettingsPanel.alpha(SettingsPanel.mix(GLASS, GLASS_HOT, f), in);
+			if (!g.glass(x, top, x + w, top + BUTTON, 6, 1, tint)) {
+				Shapes.round(g, x, top, x + w, top + BUTTON, 6, tint);
+				Shapes.outline(g, x, top, x + w, top + BUTTON, 6, 1, SettingsPanel.alpha(SettingsPanel.mix(LINE, 0x55FFFFFF, f), in));
+			}
+			y = Math.round(top);
 			ripple(g, i, x, y, w);
 			int color = SettingsPanel.mix(SOFT, 0xFFFFFFFF, f);
 			int tw = g.textWidth(label), iw = Icons.SMALL + 6;
@@ -119,6 +145,41 @@ final class HomeMenu {
 		return y0 + BUTTON + 6;
 	}
 
+	/**
+	 * Top right: "Novex home" with a switch. Turning it off goes to Minecraft's own title screen,
+	 * where the Novex Client button's settings can turn it back on.
+	 */
+	private void homeSwitch(Gfx g, int mx, int my, float dt, float in) {
+		if (in < 0.02f) return;
+		String label = Lang.tr("Novex home");
+		int sw = 18, sh = 10, pad = 6;
+		int w = g.textWidth(label) + sw + pad * 3, h = 18;
+		int x = g.width() - w - 6, y = 6;
+		boolean hot = mx >= x && mx < x + w && my >= y && my < y + h;
+		hover(5, hot);
+		fades[5] += ((hot ? 1f : 0f) - fades[5]) * Math.min(1f, dt * 10f);
+		knob += ((switchingOff ? 0f : 1f) - knob) * Math.min(1f, dt * 14f);
+		float t = knob * knob * (3 - 2 * knob);
+		int tint = SettingsPanel.alpha(SettingsPanel.mix(GLASS, GLASS_HOT, fades[5]), in);
+		if (!g.glass(x, y, x + w, y + h, h / 2f, 1, tint)) {
+			Shapes.round(g, x, y, x + w, y + h, h / 2f, tint);
+			Shapes.outline(g, x, y, x + w, y + h, h / 2f, 1, SettingsPanel.alpha(SettingsPanel.mix(LINE, 0x40FFFFFF, fades[5]), in));
+		}
+		text(g, label, x + pad + 2, y + (h - 8) / 2, SettingsPanel.mix(SOFT, 0xFFFFFFFF, fades[5]), in, false);
+		int bx = x + w - sw - pad, by = y + (h - sh) / 2;
+		Shapes.round(g, bx, by, bx + sw, by + sh, sh / 2f, SettingsPanel.alpha(SettingsPanel.mix(0xFF232D32, ON, t), in));
+		float kx = bx + 2 + (sw - sh) * t;
+		Shapes.round(g, kx, by + 2, kx + sh - 4, by + sh - 2, (sh - 4) / 2f, SettingsPanel.alpha(0xFFFFFFFF, in));
+		hits.add(new int[] {x, y, w, h, -1});
+		actions.add(new Runnable() {
+			public void run() {
+				NovexCore.config.customHome = false;
+				NovexCore.config.save();
+				owner.act(ClientGui.Action.TITLE);
+			}
+		});
+	}
+
 	/** A circle that grows from where the button was clicked and fades, kept inside the button. */
 	private void ripple(Gfx g, int i, int x, int y, int w) {
 		if (rippleButton != i) return;
@@ -133,11 +194,19 @@ final class HomeMenu {
 		g.noClip();
 	}
 
+	private void hover(int index, boolean hot) {
+		if (hot && !hovered[index] && pending == null) MenuSound.play(MenuSound.Cue.HOVER);
+		hovered[index] = hot;
+	}
+
 	void mouseDown(double mx, double my) {
 		if (pending != null) return;
 		for (int i = 0; i < hits.size(); i++) {
 			int[] r = hits.get(i);
 			if (mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3]) {
+				MenuSound.play(MenuSound.Cue.CLICK);
+				// The switch slides off before the menu changes; buttons get a ripple.
+				if (r[4] < 0) switchingOff = true;
 				rippleButton = r[4];
 				rippleX = (float) mx;
 				rippleY = (float) my;
@@ -157,10 +226,7 @@ final class HomeMenu {
 		else g.text(s, x, y, c, false);
 	}
 
-	/** Ease-out quint: quick to start, a long soft landing. */
 	private static float ease(float t) {
-		t = Math.max(0f, Math.min(1f, t));
-		float u = 1 - t;
-		return 1 - u * u * u * u * u;
+		return Motion.ease(t);
 	}
 }

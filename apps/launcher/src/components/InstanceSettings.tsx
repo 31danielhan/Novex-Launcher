@@ -1,8 +1,8 @@
 import { t } from "../i18n";
 import { useEffect, useState } from "react";
 import { Copy, Trash2 } from "lucide-react";
-import { api, errorText, inTauri, loaderLabels, type Instance, type InstancePatch } from "../lib/api";
-import { useLauncher } from "../launcher";
+import { api, errorText, inTauri, loaderLabels, type GraphicsBackend, type Instance, type InstancePatch } from "../lib/api";
+import { statusOf, useLauncher } from "../launcher";
 import { Field, inputClass } from "./Dialog";
 import { LoaderVersionSelect } from "./LoaderVersionSelect";
 import { Button, Card, Toggle } from "./ui";
@@ -13,16 +13,18 @@ const EMPTY: InstancePatch = {
   memoryMb: null,
   javaPath: null,
   jvmArgs: null,
-  useGameOptions: true,
 };
 
 /** Name, loader, memory and Java for one instance, plus duplicating or deleting it. */
 export function InstanceSettings({ inst }: { inst: Instance }) {
-  const { refresh, setNotice } = useLauncher();
+  const { refresh, setNotice, status } = useLauncher();
+  const running = statusOf(status, inst.id).state !== "idle";
+  const graphics = /^(\d+)\.(\d+)(?:\.\d+)?$/.exec(inst.version);
+  const supportsGraphics = graphics !== null &&
+    (Number(graphics[1]) > 26 || (Number(graphics[1]) === 26 && Number(graphics[2]) >= 2));
   const [patch, setPatch] = useState<InstancePatch>(EMPTY);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   // Older instances never chose: their performance mods come with Novex Client, and always on Ornithe.
   const [clientOn, setClientOn] = useState(false);
   useEffect(() => {
@@ -38,7 +40,6 @@ export function InstanceSettings({ inst }: { inst: Instance }) {
       memoryMb: inst.memoryMb ?? null,
       javaPath: inst.javaPath ?? null,
       jvmArgs: inst.jvmArgs ?? null,
-      useGameOptions: inst.useGameOptions !== false,
     });
     // Reset only when a different instance opens, not on every list refresh.
   }, [inst.id]);
@@ -109,14 +110,15 @@ export function InstanceSettings({ inst }: { inst: Instance }) {
 
         <div className="flex items-center justify-between gap-4">
           <div>
-            <p className="text-[12px] font-medium text-muted">{t("Use the launcher's game settings")}</p>
-            <p className="text-[12px] text-muted">{t("Off keeps this instance's own options as they are.")}</p>
+            <p className="text-[12px] font-medium text-muted">{t("Launcher presets")}</p>
+            <p className="text-[12px] text-muted">{t("Apply saved Game Settings and Novex Client presets to this instance once.")}</p>
           </div>
-          <Toggle
-            label={t("Use the launcher's game settings")}
-            checked={patch.useGameOptions !== false}
-            onChange={(on) => set({ useGameOptions: on })}
-          />
+          <Button disabled={busy || running} onClick={() => run(async () => {
+            await api.applyGamePresets(inst.id);
+            setNotice(t("Launcher presets applied."));
+          })}>
+            {t("Apply presets")}
+          </Button>
         </div>
 
         {inst.loader !== "vanilla" && (
@@ -133,6 +135,25 @@ export function InstanceSettings({ inst }: { inst: Instance }) {
               onChange={(on) => set({ performanceMods: on })}
             />
           </div>
+        )}
+
+        {supportsGraphics && (
+          <Field label={t("Graphics API")}>
+            <select
+              aria-label={t("Graphics API")}
+              className={inputClass}
+              disabled={running || !inst.graphicsBackend}
+              value={patch.graphicsBackend ?? inst.graphicsBackend ?? "default"}
+              onChange={(e) => set({ graphicsBackend: e.target.value as GraphicsBackend })}
+            >
+              <option value="default">{t("Default")}</option>
+              <option value="opengl">{t("Prefer OpenGL")}</option>
+              <option value="vulkan">{t("Prefer Vulkan (Experimental)")}</option>
+            </select>
+            {!inst.graphicsBackend && (
+              <p className="mt-1 text-[12px] text-muted">{t("Launch this instance once to initialize its graphics settings.")}</p>
+            )}
+          </Field>
         )}
 
         <Field label={t("Java executable")}>
@@ -164,17 +185,19 @@ export function InstanceSettings({ inst }: { inst: Instance }) {
             variant="ghost"
             icon={Trash2}
             disabled={busy}
-            onClick={() => (confirmDelete ? run(() => api.deleteInstance(inst.id)) : setConfirmDelete(true))}
-            onBlur={() => setConfirmDelete(false)}
-            title={t(confirmDelete ? "Click again to delete" : "Delete")}
+            onClick={() => useLauncher.getState().openDelete(inst.id)}
           >
-            {confirmDelete ? t("Sure?") : t("Delete")}
+            {t("Delete")}
           </Button>
           <div className="flex-1" />
           <Button
             variant="primary"
             disabled={busy}
-            onClick={() => run(() => api.updateInstance(inst.id, patch)).then(() => setNotice("Saved."))}
+            onClick={() => run(async () => {
+              await api.updateInstance(inst.id, patch);
+              set({ graphicsBackend: undefined });
+              setNotice("Saved.");
+            })}
           >
             {t("Save")}
           </Button>

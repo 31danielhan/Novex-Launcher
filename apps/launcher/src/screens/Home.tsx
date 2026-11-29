@@ -1,3 +1,4 @@
+import { WhatsNew } from "./Updates";
 import { t } from "../i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -12,7 +13,7 @@ import { useApp } from "../store";
 import { selectedInstance, statusOf, useLauncher } from "../launcher";
 import { api, describe, errorText, timeAgo, type Instance, type InstanceFolder } from "../lib/api";
 import { Badge, Button, Card, cx } from "../components/ui";
-import { PlayButton, ProgressBar } from "../components/InstanceCard";
+import { InstanceIcon, PlayButton, ProgressBar } from "../components/InstanceCard";
 import { VersionArt } from "../components/VersionArt";
 import { lineClass } from "../components/LogsDialog";
 
@@ -49,79 +50,82 @@ export function FolderButton({
   );
 }
 
-function Hero({ inst }: { inst: Instance }) {
+function SelectedInstance({ inst }: { inst: Instance }) {
   const status = useLauncher((s) => s.status);
   const openContent = useLauncher((s) => s.openContent);
   const setScreen = useApp((s) => s.setScreen);
 
   return (
-    <Card className="relative isolate flex h-[clamp(300px,58vh,560px)] flex-col justify-end overflow-hidden p-6">
-      <VersionArt version={inst.version} className="absolute inset-0 -z-10" />
-      <div className="absolute inset-0 -z-10 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-      <div className="flex items-end gap-4">
-        <div className="min-w-0 flex-1 text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.6)]">
-          <p className="display truncate text-[34px] font-bold leading-tight">{inst.name}</p>
-          <p className="truncate text-[13px] text-white/80">
-            {describe(inst)}
-            {inst.lastPlayed ? ` · ${t("Last played {time}", { time: timeAgo(inst.lastPlayed) })}` : ""}
-          </p>
+    <Card className="overflow-hidden">
+      <div className="grid md:grid-cols-[minmax(0,1fr)_minmax(180px,36%)]">
+        <div className="flex min-w-0 flex-col items-start p-6">
+          <div className="flex w-full min-w-0 items-center gap-3">
+            <InstanceIcon inst={inst} />
+            <div className="min-w-0">
+              <h2 className="truncate text-2xl font-semibold">{inst.name}</h2>
+              <p className="truncate text-sm text-muted">{describe(inst)}</p>
+            </div>
+          </div>
+          {inst.lastPlayed ? (
+            <p className="mt-3 text-xs text-muted">{t("Last played {time}", { time: timeAgo(inst.lastPlayed) })}</p>
+          ) : null}
+          <div className="mt-5 flex flex-wrap gap-2">
+            <PlayButton inst={inst} large />
+            <Button
+              icon={Settings2}
+              className="h-10"
+              onClick={() => {
+                openContent(inst.id);
+                setScreen("instances");
+              }}
+            >
+              {t("Manage")}
+            </Button>
+          </div>
+          <div className="w-full">
+            <ProgressBar s={statusOf(status, inst.id)} />
+          </div>
         </div>
-        <Button
-          icon={Settings2}
-          className="h-10 px-4"
-          onClick={() => {
-            openContent(inst.id);
-            setScreen("instances");
-          }}
-        >
-          {t("Manage")}
-        </Button>
-        <PlayButton inst={inst} large />
+        <VersionArt version={inst.version} className="min-h-36 border-t border-line/10 md:border-l md:border-t-0" />
       </div>
-      <ProgressBar s={statusOf(status, inst.id)} />
     </Card>
   );
 }
 
-/** Every instance in one row: a click switches to it. */
-function InstanceRow({ current }: { current: Instance }) {
-  const { instances, status, select, openNewInstance } = useLauncher();
+function InstanceList({ current }: { current: Instance }) {
+  const { instances, status, select } = useLauncher();
   return (
-    <div role="listbox" aria-label={t("Instances")} className="flex gap-3 overflow-x-auto p-0.5 pb-2">
-      {instances.map((i) => {
-        const on = i.id === current.id;
-        const running = statusOf(status, i.id).state === "running";
-        return (
-          <button
-            key={i.id}
-            role="option"
-            aria-selected={on}
-            onClick={() => select(i.id)}
-            className={cx(
-              "relative isolate flex h-28 w-48 shrink-0 flex-col justify-end overflow-hidden rounded-xl p-3 text-left text-white outline outline-2 outline-offset-2 transition",
-              on ? "outline-accent" : "outline-transparent hover:outline-fg/20",
-            )}
-          >
-            <VersionArt version={i.version} className="absolute inset-0 -z-10" />
-            <span className="absolute inset-0 -z-10 bg-gradient-to-t from-black/80 to-transparent" />
-            {running && (
-              <span className="absolute right-2 top-2">
-                <Badge tone="success">{t("Running")}</Badge>
+    <section aria-labelledby="home-instances">
+      <h2 id="home-instances" className="mb-3 text-sm font-semibold">{t("Instances")}</h2>
+      <Card className="divide-y divide-line/10">
+        {instances.map((inst) => {
+          const selected = inst.id === current.id;
+          return (
+            <button
+              key={inst.id}
+              aria-pressed={selected}
+              onClick={() => select(inst.id)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                useLauncher.getState().openDelete(inst.id);
+              }}
+              className={cx(
+                "relative flex w-full items-center gap-3 px-4 py-2 text-left first:rounded-t-xl last:rounded-b-xl focus-visible:z-10",
+                selected ? "bg-accent/10" : "hover:bg-fg/5",
+              )}
+            >
+              <InstanceIcon inst={inst} size={32} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{inst.name}</span>
+                <span className="block truncate text-xs text-muted">{describe(inst)}</span>
               </span>
-            )}
-            <span className="truncate text-[13px] font-semibold [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]">{i.name}</span>
-            <span className="truncate text-[11px] text-white/80">{describe(i)}</span>
-          </button>
-        );
-      })}
-      <button
-        onClick={() => openNewInstance(true)}
-        className="flex h-28 w-28 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-fg/20 text-[12px] text-muted transition hover:border-fg/40 hover:text-fg"
-      >
-        <Plus size={18} />
-        {t("New instance")}
-      </button>
-    </div>
+              {statusOf(status, inst.id).state === "running" && <Badge tone="success">{t("Running")}</Badge>}
+              {selected && <Check size={16} className="shrink-0 text-accent" aria-hidden />}
+            </button>
+          );
+        })}
+      </Card>
+    </section>
   );
 }
 
@@ -215,11 +219,12 @@ export function HomeScreen() {
   const current = useLauncher(selectedInstance);
 
   return (
-    <div className="stagger flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
+      <WhatsNew compact />
       {current ? (
         <>
-          <Hero inst={current} />
-          <InstanceRow current={current} />
+          <SelectedInstance inst={current} />
+          <InstanceList current={current} />
         </>
       ) : (
         <Welcome />

@@ -68,6 +68,8 @@ interface LauncherState {
   updating: { downloaded: number; total: number | null } | null;
   accountsOpen: boolean;
   newInstanceOpen: boolean;
+  /** The instance the delete dialog asks about, if it's open. */
+  deleteFor: string | null;
   logsFor: string | null;
 
   refresh: () => Promise<void>;
@@ -85,6 +87,7 @@ interface LauncherState {
   openContent: (id: string | null) => void;
   openAccounts: (open: boolean) => void;
   openNewInstance: (open: boolean) => void;
+  openDelete: (id: string | null) => void;
   openLogs: (id: string | null) => void;
 }
 
@@ -131,6 +134,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   updating: null,
   accountsOpen: false,
   newInstanceOpen: false,
+  deleteFor: null,
   logsFor: null,
 
   refresh: async () => {
@@ -272,6 +276,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   openContent: (contentFor) => set({ contentFor }),
   openAccounts: (accountsOpen) => set({ accountsOpen }),
   openNewInstance: (newInstanceOpen) => set({ newInstanceOpen }),
+  openDelete: (deleteFor) => set({ deleteFor }),
   openLogs: (logsFor) => set({ logsFor }),
 }));
 

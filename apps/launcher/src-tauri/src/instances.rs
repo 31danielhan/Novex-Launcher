@@ -8,6 +8,7 @@ use tauri::State;
 
 use crate::content::Source;
 use crate::error::{msg, Result};
+use crate::game_options::{self, GraphicsBackend};
 use crate::loaders::LoaderKind;
 use crate::platform::{now_secs, Paths};
 use crate::settings::Settings;
@@ -46,6 +47,9 @@ pub struct Instance {
     /// Client, and always on Ornithe.
     #[serde(default)]
     pub performance_mods: Option<bool>,
+    /// Current graphics preference from Minecraft or Polydium, shown on the settings screen.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub graphics_backend: Option<GraphicsBackend>,
 }
 
 fn yes() -> bool {
@@ -90,6 +94,8 @@ pub struct InstancePatch {
     pub use_game_options: Option<bool>,
     #[serde(default)]
     pub performance_mods: Option<bool>,
+    #[serde(default)]
+    pub graphics_backend: Option<GraphicsBackend>,
 }
 
 pub fn dir(paths: &Paths, id: &str) -> PathBuf {
@@ -173,7 +179,11 @@ pub fn instances_list(state: State<'_, AppState>) -> Result<Vec<Instance>> {
     if let Ok(entries) = std::fs::read_dir(&root) {
         for e in entries.flatten() {
             if let Some(id) = e.file_name().to_str() {
-                if let Ok(inst) = load(&state.paths, id) {
+                if let Ok(mut inst) = load(&state.paths, id) {
+                    inst.graphics_backend = game_options::graphics_backend(
+                        &game_dir(&state.paths, &inst.id),
+                        &inst.version,
+                    );
                     list.push(inst);
                 }
             }
@@ -221,8 +231,9 @@ pub fn create(
         java_path: None,
         jvm_args: None,
         modpack,
-        use_game_options: true,
+        use_game_options: false,
         performance_mods: None,
+        graphics_backend: None,
     };
     save(paths, &inst)?;
     std::fs::create_dir_all(game_dir(paths, &inst.id))?;
@@ -250,7 +261,7 @@ pub fn instance_create(
 }
 
 #[tauri::command]
-pub fn instance_update(
+pub async fn instance_update(
     state: State<'_, AppState>,
     id: String,
     patch: InstancePatch,
@@ -273,7 +284,17 @@ pub fn instance_update(
     if patch.performance_mods.is_some() {
         inst.performance_mods = patch.performance_mods;
     }
+    let game = game_dir(&state.paths, &id);
+    if let Some(backend) = patch.graphics_backend {
+        let running = state.running.lock().await;
+        if running.contains_key(&id) {
+            return Err(msg("Stop the game before changing its graphics API."));
+        }
+        game_options::set_graphics_backend(&game, &inst.version, backend)?;
+    }
     save(&state.paths, &inst)?;
+    inst.graphics_backend =
+        game_options::graphics_backend(&game_dir(&state.paths, &inst.id), &inst.version);
     Ok(inst)
 }
 

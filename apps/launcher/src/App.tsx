@@ -1,11 +1,11 @@
 import { t } from "./i18n";
-import { useCallback, useEffect, useState } from "react";
-import logo from "./assets/logo.svg";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpCircle, CheckCircle2, Loader2, Plus, UserRound, X } from "lucide-react";
 import { Sidebar } from "./components/Sidebar";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { AccountsDialog, Avatar } from "./components/AccountsDialog";
 import { NewInstanceDialog } from "./components/NewInstanceDialog";
+import { DeleteInstanceDialog } from "./components/DeleteInstanceDialog";
 import { LogsDialog } from "./components/LogsDialog";
 import { progressLabel } from "./components/InstanceCard";
 import { cx } from "./components/ui";
@@ -17,6 +17,8 @@ import { InstancesScreen } from "./screens/Instances";
 import { BrowseScreen } from "./screens/Browse";
 import { ClientScreen } from "./screens/Client";
 import { BedrockScreen } from "./screens/Bedrock";
+import { SkinsScreen } from "./screens/Skins";
+import { UpdatesScreen } from "./screens/Updates";
 import { SettingsScreen } from "./screens/Settings";
 import { GameSettingsScreen } from "./screens/GameSettings";
 
@@ -24,20 +26,24 @@ const titles: Record<Screen, string> = {
   home: "Home",
   instances: "Instances",
   browse: "Browse",
+  skins: "Skins",
   client: "Novex Client",
   bedrock: "Bedrock",
   game: "Game settings",
   settings: "Settings",
+  updates: "Updates",
 };
 
 const screens: Record<Screen, () => JSX.Element> = {
   home: HomeScreen,
   instances: InstancesScreen,
   browse: BrowseScreen,
+  skins: SkinsScreen,
   client: ClientScreen,
   bedrock: BedrockScreen,
   game: GameSettingsScreen,
   settings: SettingsScreen,
+  updates: UpdatesScreen,
 };
 
 function TopBar({ title }: { title: string }) {
@@ -46,15 +52,15 @@ function TopBar({ title }: { title: string }) {
   const name = active?.name;
 
   return (
-    <header data-tauri-drag-region className="flex items-center gap-3 px-6 pb-4 pt-5">
-      <h1 data-tauri-drag-region className="display flex-1 select-none whitespace-nowrap text-[26px] font-semibold">
+    <header data-tauri-drag-region className="flex items-center gap-3 border-b border-line/10 px-6 py-3">
+      <h1 data-tauri-drag-region className="flex-1 select-none whitespace-nowrap text-lg font-semibold">
         {title}
       </h1>
       <UpdateButton />
       <GlobalSearch />
       <button
         onClick={() => openNewInstance(true)}
-        className="lift press flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-4 text-[13px] font-semibold text-accent-fg transition hover:brightness-110"
+        className="flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-4 text-[13px] font-semibold text-accent-fg transition hover:brightness-110"
       >
         <Plus size={15} />
         {t("New instance")}
@@ -63,7 +69,7 @@ function TopBar({ title }: { title: string }) {
         onClick={() => openAccounts(true)}
         aria-label={name ?? t("Sign in")}
         title={name ?? t("Sign in")}
-        className="glass hairline shadow-card grid h-10 w-10 shrink-0 place-items-center rounded-lg border bg-surface text-muted transition hover:text-fg"
+        className="hairline grid h-10 w-10 shrink-0 place-items-center rounded-lg border bg-surface text-muted transition hover:text-fg"
       >
         {active ? <Avatar key={active.uuid} account={active} size={24} /> : <UserRound size={17} />}
       </button>
@@ -178,41 +184,6 @@ function StatusBar() {
   );
 }
 
-/**
- * Startup cover, about 4 seconds: a droplet lands and sends out ripples, settles into a glass tile
- * holding the logo, then the glass and ripples clear and leave the logo and name. It lifts once the
- * sequence has played and the launcher has loaded (or after 6 seconds, whichever is first).
- */
-function Splash({ onDone }: { onDone: () => void }) {
-  const [phase, setPhase] = useState<"loading" | "lifting" | "gone">("loading");
-  useEffect(() => {
-    const minimum = new Promise((r) => setTimeout(r, 4000));
-    const ready = Promise.race([initLauncher(), new Promise((r) => setTimeout(r, 6000))]);
-    Promise.all([minimum, ready]).then(() => {
-      setPhase("lifting");
-      onDone();
-      setTimeout(() => setPhase("gone"), 520);
-    });
-  }, [onDone]);
-  if (phase === "gone") return null;
-  return (
-    <div className={cx("splash", phase === "lifting" && "done")} data-tauri-drag-region aria-hidden>
-      <div className="splash-stage">
-        <span className="splash-ring" />
-        <span className="splash-ring [animation-delay:180ms]" />
-        <span className="splash-ring [animation-delay:360ms]" />
-        <span className="splash-drop" />
-        <div className="splash-tile">
-          <span className="splash-glass" />
-          <img src={logo} alt="" draggable={false} className="splash-logo" />
-        </div>
-        <img src={logo} alt="" draggable={false} className="splash-rest" />
-        <p className="splash-name display">Novex</p>
-      </div>
-    </div>
-  );
-}
-
 /** First launch: pick a language. It stays changeable in Settings. */
 function LanguagePicker() {
   const setLanguage = useApp((s) => s.setLanguage);
@@ -258,37 +229,36 @@ export default function App() {
   // t() reads the language when called, so the shell remounts when it changes.
   const language = useApp((s) => s.language);
   const Current = screens[screen];
-  const [booting, setBooting] = useState(true);
-  const [entered, setEntered] = useState(false);
-  const enter = useCallback(() => setEntered(true), []);
+  const [ready, setReady] = useState(false);
+  const startup = useRef<Promise<void> | null>(null);
 
-  // The entrance classes come off once played, so later re-renders don't replay them.
   useEffect(() => {
-    if (!entered) return;
-    const t = setTimeout(() => setBooting(false), 700);
-    return () => clearTimeout(t);
-  }, [entered]);
+    startup.current ??= initLauncher().catch((error) => useLauncher.getState().setError(String(error)));
+    let active = true;
+    void startup.current.then(() => { if (active) setReady(true); });
+    return () => { active = false; };
+  }, []);
 
   return (
-    <div className={cx("flex h-full", entered && booting && "booting")}>
-      <Splash onDone={enter} />
+    <div className="flex h-full">
       <div className="backdrop" aria-hidden />
-      <div key={`side-${language}`} className="enter-side flex">
+      <div key={`side-${language}`} className="flex">
         <Sidebar />
       </div>
-      <main key={`main-${language}`} className="enter-main flex min-w-0 flex-1 flex-col">
+      <main key={`main-${language}`} className="flex min-w-0 flex-1 flex-col">
         <TopBar title={t(titles[screen])} />
         <div className="flex-1 overflow-y-auto">
-          <div key={screen} className="mx-auto max-w-6xl animate-[rise_240ms_cubic-bezier(0.2,0.8,0.2,1)] px-6 pb-8">
-            <Current />
+          <div key={screen} className="mx-auto max-w-6xl px-6 py-6">
+            {ready ? <Current /> : <p role="status" className="text-sm text-muted">{t("Loading…")}</p>}
           </div>
         </div>
       </main>
       <StatusBar />
       <AccountsDialog />
       <NewInstanceDialog />
+      <DeleteInstanceDialog />
       <LogsDialog />
-      {entered && <LanguagePicker />}
+      {ready && <LanguagePicker />}
     </div>
   );
 }

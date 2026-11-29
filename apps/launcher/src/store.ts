@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { languages, resolveLanguage, setLanguage as applyLanguage, type LanguagePref } from "./i18n";
 
-export type Screen = "home" | "instances" | "browse" | "client" | "bedrock" | "game" | "settings";
+export type Screen = "home" | "instances" | "browse" | "skins" | "client" | "bedrock" | "game" | "settings" | "updates";
 export type ThemePref = "dark" | "light" | "system";
 /** Color theme. Most use liquid-glass surfaces over a colored backdrop (Classic only lightly);
     PCL and Prism are flat. */
