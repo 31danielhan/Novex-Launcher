@@ -110,6 +110,7 @@ npm run tauri icon app-icon.png
 
 ## Credits
 
+- [OpenAI Codex](https://github.com/codex) contributed logo concepts and produced the Novex launcher and client showcase videos.
 - [OneLauncher / OneClient](https://github.com/Polyfrost/OneLauncher) by Polyfrost (GPL-3.0): design reference for the launcher and the in-game menu, the source of the Poly theme (colours, radii and motion from its PolyGlass themes), and of the performance mods installed with Novex Client (picked from its performance bundles). Code taken from it is marked in the source files it appears in.
 - [OneConfig](https://github.com/Polyfrost/OneConfig) by Polyfrost (LGPL-3.0 with Additional Terms, used here under the GPL-3.0): the in-game menu's colours, radii, layout, cards, switches and page animation are adapted from its interface code.
 - [Ornithe](https://ornithemc.net) (Fabric Loader for old versions) runs the 1.8.9 Ornithe build. Its 1.8.9 launch profile comes from Polyfrost's metadata server, the same one OneClient uses, which runs the game on Java 25 with [Legacy Fabric](https://legacyfabric.net)'s LWJGL 2. The 1.8.9 Ornithe build compiles against names made by joining Ornithe's Calamus intermediary with MCP stable 22.
