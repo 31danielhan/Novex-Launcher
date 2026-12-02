@@ -18,6 +18,18 @@ export interface PackProgress {
 }
 
 /** An update ready to apply: the app itself, or just the interface. */
+function waitUntilOnline(): Promise<void> {
+  if (navigator.onLine) return Promise.resolve();
+  return new Promise((resolve) => {
+    const resume = () => {
+      window.removeEventListener("online", resume);
+      resolve();
+    };
+    window.addEventListener("online", resume);
+    if (navigator.onLine) resume();
+  });
+}
+
 export type Available =
   | { kind: "app"; update: AppUpdate }
   | { kind: "ui"; version: string };
@@ -225,6 +237,12 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   },
 
   checkForUpdates: async (manual = false) => {
+    if (!navigator.onLine) {
+      if (!manual) return;
+      set({ notice: t("Waiting for an internet connection to check for updates.") });
+      await waitUntilOnline();
+      set({ notice: null });
+    }
     try {
       // A new app release beats an interface-only update.
       const app = await api.checkAppUpdate();
@@ -249,16 +267,25 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     const a = get().available;
     if (!a || get().updating) return;
     set({ updating: { downloaded: 0, total: null } });
-    try {
-      if (a.kind === "app") {
-        // Restarts the app when done.
-        await api.installAppUpdate();
-      } else {
-        await api.installUiUpdate();
-        window.location.reload();
+    for (;;) {
+      if (!navigator.onLine) {
+        set({ notice: t("Waiting for an internet connection to resume the update.") });
+        await waitUntilOnline();
+        set({ notice: null });
       }
-    } catch (e) {
-      set({ error: errorText(e), updating: null });
+      try {
+        if (a.kind === "app") {
+          await api.installAppUpdate();
+        } else {
+          await api.installUiUpdate();
+          window.location.reload();
+        }
+        return;
+      } catch (e) {
+        if (!navigator.onLine) continue;
+        set({ error: errorText(e), updating: null });
+        return;
+      }
     }
   },
 
@@ -305,15 +332,6 @@ async function announceUpdated() {
   } catch {
     // Storage can be unavailable; the message just doesn't show.
   }
-}
-
-/** Installs any update when the launcher opens, unless a game is already running. */
-async function installAtStartup() {
-  const { checkForUpdates, applyUpdate } = useLauncher.getState();
-  await checkForUpdates();
-  const { available, status, pack } = useLauncher.getState();
-  const busy = pack !== null || Object.values(status).some((s) => s.state === "running" || s.state === "launching");
-  if (available && !busy) await applyUpdate();
 }
 
 function finishPack({ instance, skipped }: { instance: Instance; skipped: string[] }) {
@@ -394,11 +412,9 @@ export async function initLauncher() {
     },
   }));
 
-  const settings = await api.settings().catch(() => null);
   void announceUpdated();
   const { checkForUpdates, checkContentUpdates } = useLauncher.getState();
-  if (settings?.autoUpdate) void installAtStartup();
-  else void checkForUpdates();
+  void checkForUpdates();
   void checkContentUpdates();
   // For a launcher left open: this only notifies, so it never restarts mid-use.
   setInterval(() => {

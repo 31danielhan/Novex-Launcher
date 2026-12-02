@@ -15,7 +15,7 @@ pub struct Settings {
     /// Overrides the managed runtime when set.
     pub java_path: Option<String>,
     pub jvm_args: String,
-    /// Install launcher and interface updates from GitHub at startup.
+    /// Legacy preference kept for compatibility with older launcher interfaces.
     pub auto_update: bool,
     /// CurseForge API key from console.curseforge.com.
     pub curseforge_api_key: Option<String>,
@@ -37,7 +37,7 @@ impl Default for Settings {
             max_memory_mb: 4096,
             java_path: None,
             jvm_args: String::new(),
-            auto_update: true,
+            auto_update: false,
             curseforge_api_key: None,
             game_options: GameOptions::default(),
             game_options_legacy: GameOptions::default(),

@@ -12,7 +12,7 @@ import {
 } from "../lib/api";
 import { osLabel, useSystemInfo } from "../lib/system";
 import { inputClass } from "../components/Dialog";
-import { Button, Card, cx, Segmented, Toggle } from "../components/ui";
+import { Button, Card, cx, Segmented } from "../components/ui";
 
 function Row({
   label,
@@ -178,7 +178,7 @@ function ContentSources({ s, save }: SettingsProps) {
   );
 }
 
-export function UpdateControls({ s, save }: SettingsProps) {
+export function UpdateControls({ s }: SettingsProps) {
   const { checkForUpdates, available, applyUpdate, updating } = useLauncher();
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [checking, setChecking] = useState(false);
@@ -258,19 +258,6 @@ export function UpdateControls({ s, save }: SettingsProps) {
         ) : (
           t("Built in")
         )}
-      </Row>
-      <Row
-        label={t("Update automatically")}
-        hint={t(
-          "Install updates each time Novex starts, unless a game is running.",
-        )}
-      >
-        <Toggle
-          label={t("Update automatically")}
-          checked={s.autoUpdate}
-          disabled={!info.configured}
-          onChange={(autoUpdate) => save({ ...s, autoUpdate })}
-        />
       </Row>
     </Card>
   );

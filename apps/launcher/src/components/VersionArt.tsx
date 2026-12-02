@@ -208,7 +208,7 @@ const folderShots = new Map<string, string>();
 
 function useFolderShot(version: string) {
   const key = keyOf(version);
-  const [shot, setShot] = useState(() => folderShots.get(key) ?? null);
+  const [shot, setShot] = useState<{ key: string; url: string | null }>();
   useEffect(() => {
     if (!inTauri) return;
     let live = true;
@@ -216,26 +216,42 @@ function useFolderShot(version: string) {
       .background(key)
       .then((url) => {
         if (url) folderShots.set(key, url);
-        if (live) setShot(url);
+        else folderShots.delete(key);
+        if (live) setShot({ key, url });
       })
       .catch(() => {});
     return () => {
       live = false;
     };
   }, [key]);
-  return shot;
+  return shot?.key === key ? shot.url : folderShots.get(key) ?? null;
 }
 
 export function VersionArt({ version, className }: { version: string; className?: string }) {
   const folder = useFolderShot(version);
   const shipped = useMemo(() => screenshot(version), [version]);
-  const shot = folder ?? shipped;
-  const url = useMemo(() => shot ?? render(pick(version)), [shot, version]);
+  const fallback = useMemo(() => render(pick(version)), [version]);
   return (
-    <div
-      aria-hidden
-      className={cx("bg-cover", shot ? "bg-center" : "bg-[center_75%] [image-rendering:pixelated]", className)}
-      style={{ backgroundImage: `url(${url})` }}
+    <div aria-hidden className={cx("relative overflow-hidden bg-raised", className)}>
+      <VersionImage key={`${version}|${folder ?? ""}|${shipped ?? ""}`} folder={folder} shipped={shipped} fallback={fallback} />
+    </div>
+  );
+}
+
+function VersionImage({ folder, shipped, fallback }: { folder: string | null; shipped: string | null; fallback: string }) {
+  const sources = [...new Set([folder, shipped, fallback].filter((url): url is string => !!url))];
+  const [index, setIndex] = useState(0);
+  const src = sources[index];
+  if (!src) return null;
+  return (
+    <img
+      key={src}
+      src={src}
+      alt=""
+      draggable={false}
+      onError={() => setIndex((current) => current + 1)}
+      className={cx("pointer-events-none absolute inset-0 h-full w-full object-cover",
+        src === fallback && "object-[center_75%] [image-rendering:pixelated]")}
     />
   );
 }
