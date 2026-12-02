@@ -15,11 +15,12 @@ use crate::error::{msg, Result};
 use crate::AppState;
 
 /// The GitHub repository releases come from ("owner/name"). Set NOVEX_UPDATE_REPO at build
-/// time; GitHub Actions builds fall back to the repository they run in.
+/// time. Actions builds use their own repo; local release builds use the official repo.
 pub fn repo() -> Option<&'static str> {
     option_env!("NOVEX_UPDATE_REPO")
         .or(option_env!("GITHUB_REPOSITORY"))
         .filter(|r| r.contains('/'))
+        .or_else(|| (!tauri::is_dev()).then_some("31danielhan/Novex-Launcher"))
 }
 
 fn not_configured() -> crate::error::Error {
@@ -116,7 +117,7 @@ pub async fn app_update_install(app: AppHandle, state: State<'_, AppState>) -> R
         .ok_or_else(|| msg("No update is waiting. Check for updates first."))?;
     let mut downloaded = 0u64;
     let emitter = app.clone();
-    update
+    let result = update
         .download_and_install(
             |chunk, total| {
                 downloaded += chunk as u64;
@@ -124,7 +125,11 @@ pub async fn app_update_install(app: AppHandle, state: State<'_, AppState>) -> R
             },
             || {},
         )
-        .await
-        .map_err(|e| msg(format!("The update failed: {e}")))?;
+        .await;
+    if let Err(error) = result {
+        let mut pending = app.state::<Pending>().inner().0.lock().await;
+        pending.get_or_insert(update);
+        return Err(msg(format!("The update failed: {error}")));
+    }
     app.restart()
 }

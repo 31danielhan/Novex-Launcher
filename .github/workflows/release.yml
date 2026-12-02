@@ -143,6 +143,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify signed update packages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y minisign
+          python3 .github/verify-update.py "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+
       # The download table goes above any notes written on GitHub. Updates read their signatures
       # from latest.json, so the .sig files are removed to leave a short list of downloads.
       - name: Publish the release

@@ -1,6 +1,7 @@
 package dev.novex.client.core;
 
 import java.lang.ref.WeakReference;
+import java.util.Arrays;
 
 /** A north-up surface map sampled in batches on the client thread from already loaded chunks. */
 final class Minimap extends Hud.Element {
@@ -9,7 +10,7 @@ final class Minimap extends Hud.Element {
 	private static final int MAP_PIXELS = CELLS * 2;
 	private static final int INSET = 5, TOP = 18, W = MAP_PIXELS + INSET * 2, H = TOP + MAP_PIXELS + INSET;
 	private static final int UNKNOWN = 0xFF202832;
-	private static final long REFRESH_NANOS = 350_000_000L;
+	private static final long REFRESH_NANOS = 800_000_000L;
 
 	private static WeakReference<Object> world = new WeakReference<>(null);
 	private final int[] demo = previewTerrain();
@@ -19,7 +20,7 @@ final class Minimap extends Hud.Element {
 	private int originX, originZ, nextX, nextZ;
 	private boolean ready;
 	private int version;
-	private long nextRefresh;
+	private long nextRefresh, nextBatch;
 
 	Minimap() { super("minimap", Module.MINIMAP); }
 
@@ -60,18 +61,20 @@ final class Minimap extends Hud.Element {
 			world = new WeakReference<>(level);
 			ready = false;
 			row = CELLS;
-			nextRefresh = 0;
+			nextRefresh = nextBatch = 0;
 		}
 		int x = (int) Math.floor(game.x()), z = (int) Math.floor(game.z());
 		long now = System.nanoTime();
+		if (now < nextBatch) return;
 		if (row == CELLS) {
 			int radius = CELLS * BLOCKS_PER_CELL / 2;
-			if (ready && now < nextRefresh && Math.abs(x - originX - radius) < 4
-					&& Math.abs(z - originZ - radius) < 4) return;
+			if (ready && now < nextRefresh && Math.abs(x - originX - radius) < 12
+					&& Math.abs(z - originZ - radius) < 12) return;
 			nextX = x - radius;
 			nextZ = z - radius;
 			row = 0;
 		}
+		nextBatch = now + 16_000_000L;
 		int end = Math.min(CELLS, row + 4);
 		for (; row < end; row++) {
 			for (int col = 0; col < CELLS; col++) {
@@ -80,13 +83,15 @@ final class Minimap extends Hud.Element {
 			}
 		}
 		if (row == CELLS) {
-			int[] previous = terrain;
-			terrain = staging;
-			staging = previous;
+			if (!ready || !Arrays.equals(terrain, staging)) {
+				int[] previous = terrain;
+				terrain = staging;
+				staging = previous;
+				version++;
+			}
 			originX = nextX;
 			originZ = nextZ;
 			ready = true;
-			version++;
 			nextRefresh = now + REFRESH_NANOS;
 		}
 	}

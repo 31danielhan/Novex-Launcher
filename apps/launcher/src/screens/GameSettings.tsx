@@ -37,6 +37,12 @@ const FPS_BOOST: Options = {
   biomeBlendRadius: 0,
 };
 
+const BATTERY_SAVER: Options = {
+  ...FPS_BOOST,
+  maxFps: 60,
+  enableVsync: true,
+};
+
 /**
  * Settings shared by every instance: Minecraft's options, or Novex Client's. All versions goes to
  * every instance; 1.8 wins over it on versions before 1.9, and anything left alone there uses the
@@ -119,8 +125,8 @@ function Panel({ kind, edition }: { kind: Kind; edition: Edition }) {
         .filter((o) => t(o.label).toLowerCase().includes(q) || o.label.toLowerCase().includes(q))
     : [];
   const resetSection = () => write(Object.fromEntries(Object.entries(own).filter(([id]) => !ids.includes(id))));
-  const applyFpsBoost = () => {
-    const preset = Object.fromEntries(Object.entries(FPS_BOOST).filter(([id]) => ids.includes(id)));
+  const applyVideoPreset = (values: Options) => {
+    const preset = Object.fromEntries(Object.entries(values).filter(([id]) => ids.includes(id)));
     write({ ...own, ...preset });
   };
   const nav = (id: string, label: string) => (
@@ -158,8 +164,9 @@ function Panel({ kind, edition }: { kind: Kind; edition: Edition }) {
         <main key={`${section}/${open}`} className="min-w-0 flex-1 p-4">
           {game && section === "video" && !q && (
             <div className="mb-4 flex flex-wrap items-center gap-2">
-              <button type="button" className="nvx-ghost" onClick={applyFpsBoost}>{t("Apply FPS Boost")}</button>
-              <p className="text-[12px] text-muted">{t("Sets lower graphics and uncaps FPS in your saved preset.")}</p>
+              <button type="button" className="nvx-ghost" onClick={() => applyVideoPreset(FPS_BOOST)}>{t("Apply FPS Boost")}</button>
+              <button type="button" className="nvx-ghost" onClick={() => applyVideoPreset(BATTERY_SAVER)}>{t("Battery Saver")}</button>
+              <p className="basis-full text-xs text-muted">{t("Battery Saver saves a 60 FPS cap and lighter graphics. Apply presets in Instance Settings to use it.")}</p>
             </div>
           )}
           {q ? (

@@ -47,19 +47,28 @@ export function LiveSession({ inst }: { inst: Instance }) {
   const phase = gamePhase(status, logs);
   const active = status.state !== "idle";
 
-  // Poll once a second while the game is up; the clock ticks with it.
+  // Sample process metrics only while the session is visible.
   useEffect(() => {
     if (!active) return setStats(null);
     let alive = true;
+    let pending = false;
     const poll = () => {
+      if (document.hidden) return;
       setNow(Date.now() / 1000);
-      if (inTauri) api.instanceStats(inst.id).then((s) => alive && setStats(s)).catch(() => {});
+      if (!inTauri || pending) return;
+      pending = true;
+      void api.instanceStats(inst.id)
+        .then((s) => { if (alive && !document.hidden) setStats(s); })
+        .catch(() => {})
+        .finally(() => { pending = false; });
     };
     poll();
-    const timer = setInterval(poll, 1000);
+    const timer = setInterval(poll, 3000);
+    document.addEventListener("visibilitychange", poll);
     return () => {
       alive = false;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
     };
   }, [active, inst.id]);
 

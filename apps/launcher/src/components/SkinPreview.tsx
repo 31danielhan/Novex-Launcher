@@ -21,7 +21,7 @@ export function SkinPreview({
 
   useEffect(() => {
     if (!canvas.current || !box.current) return;
-    const v = new SkinViewer({ canvas: canvas.current, width: 300, height: 400 });
+    const v = new SkinViewer({ canvas: canvas.current, width: 300, height: 400, pixelRatio: 1, renderPaused: document.hidden });
     v.fov = 40;
     v.zoom = 0.85;
     v.controls.enablePan = false;
@@ -32,10 +32,13 @@ export function SkinPreview({
       if (r && r.width > 0 && r.height > 0) v.setSize(r.width, r.height);
     };
     fit();
+    const syncVisibility = () => { v.renderPaused = document.hidden; };
+    document.addEventListener("visibilitychange", syncVisibility);
     const watch = new ResizeObserver(fit);
     watch.observe(box.current);
     return () => {
       watch.disconnect();
+      document.removeEventListener("visibilitychange", syncVisibility);
       v.dispose();
       viewer.current = null;
     };
