@@ -4,21 +4,31 @@ Novex is a Minecraft launcher for Windows, macOS, and Linux. Keep worlds, mods, 
 
 **[Download Novex Launcher](https://github.com/31danielhan/Novex-Launcher/releases/latest)**
 
+## Install 1.1.2
+
+| Your device | Direct download |
+| --- | --- |
+| macOS (Apple Silicon or Intel) | [Universal DMG](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_macos_universal.dmg) |
+| Windows | [x64 installer](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_windows_x64-setup.exe) · [ARM64 installer](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_windows_arm64-setup.exe) |
+| Linux x64 | [AppImage](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_linux_amd64.AppImage) · [DEB](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_linux_amd64.deb) · [RPM](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_linux_x86_64.rpm) |
+| Linux ARM64 | [AppImage](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_linux_aarch64.AppImage) · [DEB](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_linux_arm64.deb) · [RPM](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_linux_aarch64.rpm) |
+
+On macOS, open the DMG and drag Novex Launcher into Applications. On Windows, most PCs use the x64 installer.
+
 ## Preview
 
-[![Play the Novex showcase video](docs/previews/showcase.jpg)](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher-showcase.mp4)
+<a href="https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher-showcase.mp4">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/previews/showcase.jpg">
+    <img src="docs/previews/showcase.gif" alt="Animated Novex Launcher showcase. Click to watch the full video.">
+  </picture>
+</a>
+
+[Watch the full showcase with sound](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher-showcase.mp4)
 
 | Launcher Home · 1.1.2 | In-game Novex Client menu |
 | --- | --- |
 | ![Novex Launcher in dark mode with Minecraft artwork and an instance list](docs/previews/launcher.png) | ![Novex Client menu showing HUD modules and controls](docs/previews/client-gui.png) |
-
-## Install
-
-| Your device | What to download |
-| --- | --- |
-| macOS | The Universal `.dmg` works on Apple Silicon and Intel Macs. Open it and drag Novex Launcher to Applications. |
-| Windows | Use the `windows_x64-setup.exe` installer on most PCs. Choose `windows_arm64-setup.exe` for an ARM-based PC. |
-| Linux | Choose the `.AppImage`, `.deb`, or `.rpm` for your system and CPU. The `amd64` and `x86_64` names both mean x64. |
 
 ## Play Minecraft
 
