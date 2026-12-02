@@ -27,7 +27,7 @@ final class SmoothFont {
 	private static final int PAD = 2;
 
 	/** The menu's text: Poppins, sized to sit like Minecraft's 9-pixel line. */
-	static final SmoothFont UI = new SmoothFont("poppins.ttf", 8.5f, 7.5f, range(32, 255));
+	static final SmoothFont UI = new SmoothFont("inter.ttf", 8.5f, 7.5f, range(32, 255));
 	/** Line icons filling a box the font's size square ({@link Icons#SMALL} and {@link Icons#BIG}). */
 	static final SmoothFont ICONS = new SmoothFont("icons.ttf", Icons.SMALL, Icons.SMALL, Icons.ALL);
 	static final SmoothFont BIG_ICONS = new SmoothFont("icons.ttf", Icons.BIG, Icons.BIG, Icons.ALL);

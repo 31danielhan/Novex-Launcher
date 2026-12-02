@@ -24,6 +24,25 @@ type SetOption = (id: string, value: OptionValue | null) => void;
 type Edition = "all" | "1.8";
 type Kind = "game" | "client";
 
+const FPS_BOOST: Options = {
+  graphics: "fast",
+  renderDistance: 8,
+  simulationDistance: 5,
+  maxFps: 260,
+  enableVsync: false,
+  renderClouds: "false",
+  particles: 2,
+  entityShadows: false,
+  entityDistanceScaling: 75,
+  biomeBlendRadius: 0,
+};
+
+const BATTERY_SAVER: Options = {
+  ...FPS_BOOST,
+  maxFps: 60,
+  enableVsync: true,
+};
+
 /**
  * Settings shared by every instance: Minecraft's options, or Novex Client's. All versions goes to
  * every instance; 1.8 wins over it on versions before 1.9, and anything left alone there uses the
@@ -106,6 +125,10 @@ function Panel({ kind, edition }: { kind: Kind; edition: Edition }) {
         .filter((o) => t(o.label).toLowerCase().includes(q) || o.label.toLowerCase().includes(q))
     : [];
   const resetSection = () => write(Object.fromEntries(Object.entries(own).filter(([id]) => !ids.includes(id))));
+  const applyVideoPreset = (values: Options) => {
+    const preset = Object.fromEntries(Object.entries(values).filter(([id]) => ids.includes(id)));
+    write({ ...own, ...preset });
+  };
   const nav = (id: string, label: string) => (
     <button key={id} className={cx(section === id && "nvx-on")} onClick={() => { setSection(id); setOpen(null); }}>
       {label}
@@ -139,6 +162,13 @@ function Panel({ kind, edition }: { kind: Kind; edition: Edition }) {
           {game && !legacy && nav("template", t("Copy from Instance"))}
         </nav>
         <main key={`${section}/${open}`} className="min-w-0 flex-1 p-4">
+          {game && section === "video" && !q && (
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <button type="button" className="nvx-ghost" onClick={() => applyVideoPreset(FPS_BOOST)}>{t("Apply FPS Boost")}</button>
+              <button type="button" className="nvx-ghost" onClick={() => applyVideoPreset(BATTERY_SAVER)}>{t("Battery Saver")}</button>
+              <p className="basis-full text-xs text-muted">{t("Battery Saver saves a 60 FPS cap and lighter graphics. Apply presets in Instance Settings to use it.")}</p>
+            </div>
+          )}
           {q ? (
             found.length ? (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -185,10 +215,10 @@ function Panel({ kind, edition }: { kind: Kind; edition: Edition }) {
               {!game
                 ? legacy
                   ? t("Used on 1.8 instances, over the All versions page. Anything you leave alone comes from there. Right-click to reset.")
-                  : t("Written into every instance with Novex Client before it launches. Options you haven't changed stay as each instance has them.")
+                  : t("Apply this preset from the settings of an instance with Novex Client.")
                 : legacy
                 ? t("Used on 1.8 instances, over the All versions page. Anything you leave alone comes from there. Right-click to reset.")
-                : t("Written into every instance before it launches, so new ones play the same. Options you haven't changed stay as each instance has them. Sodium and other performance mods use these too.")}
+                : t("Apply this preset from the settings of the instance you want to change.")}
             </p>
           )}
         </main>
@@ -359,7 +389,7 @@ function Template({ s, setS }: { s: Settings; setS: (s: Settings) => void }) {
     if (!inst || !inTauri) return;
     try {
       setS(await api.setTemplate(inst.id, config));
-      setNotice(t("New instances will start with {name}'s settings.", { name: inst.name }));
+      setNotice(t("Saved {name}'s settings as a template.", { name: inst.name }));
     } catch (e) {
       setError(errorText(e));
     }
@@ -369,7 +399,7 @@ function Template({ s, setS }: { s: Settings; setS: (s: Settings) => void }) {
     <div className="mx-auto grid max-w-md gap-2">
       <p className="nvx-note mb-2 mt-0">
         {t(
-          "Copies an instance's keybinds and every game setting into instances that haven't been played yet. Keybinds changed format in 1.13, so a template only goes to instances on the same side of it.",
+          "When you apply presets to a fresh instance, this template supplies its initial game settings. Template keybinds must use the same format as the instance.",
         )}
       </p>
       {tpl && (

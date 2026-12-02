@@ -332,15 +332,15 @@ pub async fn download(
     pubkey: &str,
     app_version: &Version,
 ) -> Result<Bundle> {
-    let (m, zip_url) = fetch_manifest(http).await?;
-    let zip = http
-        .get(&zip_url)
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?
-        .to_vec();
+    let (m, zip) = super::retry_download(
+        || async {
+            let (manifest, zip_url) = fetch_manifest(http).await?;
+            let zip = http.get(zip_url).send().await?.error_for_status()?.bytes().await?;
+            Ok((manifest, zip))
+        },
+        |error| matches!(error, crate::error::Error::Http(error) if super::transient_http(error)),
+    )
+    .await?;
     verify(pubkey, &zip, &m.signature)?;
     let bundle = unpack(&zip, app_version)?;
 

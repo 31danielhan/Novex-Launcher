@@ -38,6 +38,9 @@ const PARTICLE_CORE: &str = "RSeLon5O";
 const FASTQUIT: &str = "x1hIzbuY";
 /// C2ME and VMP ship as alpha and beta builds; the newest of those is used when there's no release.
 const C2ME: &str = "VSNURh3q";
+/// Match OneClient's chunk engine on 1.21.11, which is newer than the last release for that game.
+const C2ME_12111_OLD: &str = "olrVZpJd";
+const C2ME_12111: &str = "j1RWyU0M";
 const VMP: &str = "wnEe9KBa";
 const IXERIS: &str = "p8RJPJIC";
 const GNETUM: &str = "7MoE34WK";
@@ -253,8 +256,7 @@ fn status(state: &AppState, inst: &Instance) -> ClientStatus {
 }
 
 /// Writes the Client tab's settings into the instance's config/novex-client.json, leaving
-/// everything else there (such as the HUD layout) alone. The 1.8 page wins before 1.9. The game
-/// reads the file at startup, so this runs before every launch.
+/// unrelated settings alone. The 1.8 page wins before 1.9. This runs on explicit apply.
 pub fn apply(
     paths: &Paths,
     inst: &Instance,
@@ -285,6 +287,15 @@ pub fn apply(
                     *group = Value::Object(Map::new());
                 }
                 group[key] = v.clone();
+                if k.starts_with("hudSize.") {
+                    if let Some(layout) = cfg
+                        .get_mut("hud")
+                        .and_then(|hud| hud.get_mut(key))
+                        .and_then(Value::as_object_mut)
+                    {
+                        layout.insert("scale".into(), v.clone());
+                    }
+                }
             }
             None => {
                 cfg.insert(k.clone(), v.clone());
@@ -330,15 +341,27 @@ pub async fn install_companions(
     // With the performance mods turned off, only what's needed: Fabric API, and Pylon on Ornithe.
     // The rest stay unrecorded, so turning them on later still installs them.
     let full = inst.performance_mods != Some(false);
+    let oneclient_12111 = oneclient_12111_supported(inst);
+    let mods = instances::game_dir(paths, &inst.id).join("mods");
     for &(project, required) in companions(inst.loader) {
-        if offered.iter().any(|p| p == project) || !(full || required) {
+        let offered_before = offered.iter().any(|p| p == project);
+        if !(full || required) || (offered_before && !(oneclient_12111 && project == C2ME)) {
             continue;
         }
-        let installed = content::Manifest::load(paths, &inst.id)
+        let manifest = content::Manifest::load(paths, &inst.id);
+        let installed = manifest
             .items
             .iter()
-            .any(|t| t.source == Source::Modrinth && t.project_id == project);
-        let done = if installed {
+            .find(|t| t.source == Source::Modrinth && t.project_id == project);
+        let upgrade_c2me = oneclient_12111
+            && project == C2ME
+            && installed
+                .is_some_and(|t| t.version_id == C2ME_12111_OLD && mods.join(&t.file).is_file());
+        if offered_before && !upgrade_c2me {
+            continue;
+        }
+        let version_id = (oneclient_12111 && project == C2ME).then_some(C2ME_12111);
+        let done = if installed.is_some() && !upgrade_c2me {
             true
         } else {
             match content::versions(
@@ -359,7 +382,7 @@ pub async fn install_companions(
                         Source::Modrinth,
                         project,
                         ContentKind::Mod,
-                        None,
+                        version_id,
                     )
                     .await;
                     match result {
@@ -372,11 +395,10 @@ pub async fn install_companions(
                 Err(_) => false,
             }
         };
-        if done {
+        if done && !offered_before {
             offered.push(project.to_string());
         }
     }
-    let mods = instances::game_dir(paths, &inst.id).join("mods");
     let github: &[GithubCompanion] = if full {
         github_companions(inst.loader)
     } else {
@@ -411,46 +433,21 @@ pub async fn install_companions(
             Err(e) => eprintln!("[client] couldn't download from {}: {e}", c.repo),
         }
     }
-    if cfg!(target_os = "macos")
-        && !offered.iter().any(|k| k == HIGH_DPI)
-        && high_dpi_screen(&mods)?
-    {
-        offered.push(HIGH_DPI.to_string());
-    }
     std::fs::create_dir_all(instances::dir(paths, &inst.id))?;
     std::fs::write(offered_path(paths, &inst.id), serde_json::to_vec(&offered)?)?;
     Ok(())
 }
 
-/// Recorded once the launcher has turned on High-DPI Screen, so a player's later choice stands.
-const HIGH_DPI: &str = "setting:high-dpi-screen";
-
-/// Turns on Argentum Extras' High-DPI Screen, so 1.8.9 renders at the Retina display's full
-/// resolution and the menus and text come out sharp. Novex Client keeps the GUI its usual size
-/// there. Returns false when Argentum Extras isn't installed (yet), to try again next launch. The
-/// rest of the file is left alone; Argentum fills in what's missing.
-fn high_dpi_screen(mods: &std::path::Path) -> Result<bool> {
-    if jars_of(mods, &["argentum-extras-"]).is_empty() {
-        return Ok(false);
-    }
-    let Some(game) = mods.parent() else {
-        return Ok(false);
-    };
-    let path = game.join("config").join("argentum-extras.json");
-    let mut config = match std::fs::read(&path) {
-        Ok(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
-            Ok(v) if v.is_object() => v,
-            // A file Argentum can't read either; leave it to Argentum.
-            _ => return Ok(false),
-        },
-        Err(_) => serde_json::json!({}),
-    };
-    config["high_dpi_screen"] = serde_json::Value::Bool(true);
-    std::fs::create_dir_all(game.join("config"))?;
-    std::fs::write(&path, serde_json::to_vec_pretty(&config)?)?;
-    Ok(true)
+fn oneclient_12111_supported(inst: &Instance) -> bool {
+    inst.loader == LoaderKind::Fabric
+        && inst.version == "1.21.11"
+        && inst
+            .loader_version
+            .as_deref()
+            .is_some_and(|v| compare_versions(v, "0.18.3").is_ge())
 }
 
+/// Recorded once the launcher has turned on High-DPI Screen, so a player's later choice stands.
 #[derive(serde::Deserialize)]
 struct Release {
     assets: Vec<Asset>,
@@ -537,10 +534,47 @@ async fn ensure_stopped(state: &AppState, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Disable the exact renderer and UI dependencies shipped by the previous companion bundle.
+fn retire_oneconfig_bundle(paths: &Paths, inst: &Instance) -> Result<()> {
+    if inst.loader != LoaderKind::Fabric || inst.version != "1.21.11" {
+        return Ok(());
+    }
+    let mut offered = load_offered(paths, &inst.id);
+    if !offered.iter().any(|item| item == "hbSfT032")
+        || offered
+            .iter()
+            .any(|item| item == "retired:oneconfig-bundle")
+    {
+        return Ok(());
+    }
+    for (project, version) in [
+        ("hbSfT032", "yVJGamAb"),
+        ("AibBIVmj", "1xd3HhFf"),
+        ("eHe8QhtD", "bMhjbdhu"),
+    ] {
+        if let Some(item) = content::Manifest::load(paths, &inst.id)
+            .items
+            .into_iter()
+            .find(|item| {
+                item.kind == ContentKind::Mod
+                    && item.source == Source::Modrinth
+                    && item.project_id == project
+                    && item.version_id == version
+            })
+        {
+            content::set_enabled(paths, &inst.id, ContentKind::Mod, &item.file, false)?;
+        }
+    }
+    offered.push("retired:oneconfig-bundle".into());
+    std::fs::write(offered_path(paths, &inst.id), serde_json::to_vec(&offered)?)?;
+    Ok(())
+}
+
 /// Keeps an installed Novex Client current: if it's on for this instance and the launcher carries a
 /// different build for the instance's version and loader, the new one replaces it. Returns whether
 /// it replaced anything. Called before every launch, so updating the launcher updates the client.
 pub fn sync(paths: &Paths, inst: &Instance) -> Result<bool> {
+    retire_oneconfig_bundle(paths, inst)?;
     let path = instances::game_dir(paths, &inst.id).join("mods").join(FILE);
     let Some(jar) = jar_for(inst) else {
         return Ok(false);
@@ -755,23 +789,6 @@ mod tests {
     }
 
     #[test]
-    fn high_dpi_screen_turns_on_once_argentum_extras_is_there() {
-        let game = std::env::temp_dir().join(format!("novex-high-dpi-{}", std::process::id()));
-        let mods = game.join("mods");
-        std::fs::create_dir_all(&mods).unwrap();
-        assert!(!high_dpi_screen(&mods).unwrap());
-        std::fs::write(mods.join("argentum-extras-1.0.3-beta.1.jar"), b"").unwrap();
-        std::fs::create_dir_all(game.join("config")).unwrap();
-        let cfg = game.join("config").join("argentum-extras.json");
-        std::fs::write(&cfg, br#"{"fxaa": true, "high_dpi_screen": false}"#).unwrap();
-        assert!(high_dpi_screen(&mods).unwrap());
-        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&cfg).unwrap()).unwrap();
-        assert_eq!(v["high_dpi_screen"], true);
-        assert_eq!(v["fxaa"], true);
-        std::fs::remove_dir_all(&game).unwrap();
-    }
-
-    #[test]
     fn free_dir_skips_taken_names() {
         let tmp = std::env::temp_dir().join(format!("novex-free-dir-{}", std::process::id()));
         let base = tmp.join("mods-forge");
@@ -882,13 +899,18 @@ mod sync_tests {
         std::fs::write(game.join("mods").join(FILE), b"jar").unwrap();
         std::fs::create_dir_all(game.join("config")).unwrap();
         let file = game.join("config").join("novex-client.json");
-        std::fs::write(&file, r#"{"hud":{"fps":1},"ping":true}"#).unwrap();
+        std::fs::write(&file, r#"{"hud":{"fps":{"x":0.25,"y":0.4,"scale":1}},"ping":true}"#).unwrap();
+        let options = game.join("options.txt");
+        let unbound_key = "key_Open Novex Client menu:0\n";
+        std::fs::write(&options, unbound_key).unwrap();
 
         apply(&paths, &inst, &shared, &legacy).unwrap();
         let cfg: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         assert_eq!(cfg["fps"], true, "the 1.8 page wins before 1.9");
         assert_eq!(cfg["ping"], true);
-        assert_eq!(cfg["hud"]["fps"], 1);
+        assert_eq!(cfg["hud"]["fps"]["x"], 0.25);
+        assert_eq!(cfg["hud"]["fps"]["scale"], 1.5);
+        assert_eq!(std::fs::read_to_string(options).unwrap(), unbound_key);
         assert_eq!(cfg["hudSize"]["fps"], 1.5);
 
         let (_, newer) = instance(&dir, "26.3");

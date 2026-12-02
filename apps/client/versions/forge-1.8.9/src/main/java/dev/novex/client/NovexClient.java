@@ -73,8 +73,11 @@ public final class NovexClient {
 	public void onTick(TickEvent.ClientTickEvent e) {
 		if (e.phase != TickEvent.Phase.END) return;
 		Minecraft mc = Minecraft.getMinecraft();
+		if (NovexCore.hitboxesChanged()) mc.getRenderManager().setDebugBoundingBox(NovexCore.config.hitboxes);
 		SelfTest.tick();
-		while (menuKey.isPressed()) mc.displayGuiScreen(new NovexScreen(mc.currentScreen, true));
+		while (menuKey.isPressed()) {
+			if (!(mc.currentScreen instanceof NovexScreen)) mc.displayGuiScreen(new NovexScreen(mc.currentScreen, true));
+		}
 
 		// Smooth camera while zoomed, like a spyglass; put the player's own choice back afterwards.
 		boolean z = NovexCore.config.zoom && zoomKey.isKeyDown() && mc.currentScreen == null;
@@ -113,22 +116,27 @@ public final class NovexClient {
 		}
 	}
 
+	private static final String MOTION = "novex_client:shaders/post/motion_blur.json", MENU = "minecraft:shaders/post/blur.json";
+
 	/**
-	 * Motion blur: Novex's camera motion blur shader (see MotionBlur). Reapplied if the game drops it
-	 * (resizing, F5 spectating), and only removed if it's still ours.
+	 * The game's post effect slot: the game blurred behind the settings menu while it's open in a
+	 * world (frosted glass, as newer versions do), otherwise Novex's camera motion blur when it's on
+	 * (see MotionBlur). Reapplied if the game drops it (resizing, F5 spectating), and only removed if
+	 * it's still ours, so a spectated mob's view or super secret settings are left alone.
 	 */
 	private static void motionBlur(Minecraft mc) {
 		EntityRenderer r = mc.entityRenderer;
-		int want = NovexCore.config.motionBlur && mc.theWorld != null ? 1 : 0;
-		boolean ours = r.isShaderActive() && r.getShaderGroup() != null
-				&& r.getShaderGroup().getShaderGroupName().equals("novex_client:shaders/post/motion_blur.json");
-		if (want > 0 && !ours) {
-			// Leave other shaders (a spectated mob's view, super secret settings) alone.
-			if (r.isShaderActive()) return;
-			MotionTexture.register();
-			r.loadShader(new ResourceLocation("novex_client", "shaders/post/motion_blur.json"));
-			blurLoaded = want;
-		} else if (want == 0 && blurLoaded != 0) {
+		boolean menu = mc.theWorld != null && mc.currentScreen instanceof NovexScreen && ((NovexScreen) mc.currentScreen).blursGame();
+		String want = menu ? MENU : NovexCore.config.motionBlur && mc.theWorld != null ? MOTION : null;
+		String current = r.isShaderActive() && r.getShaderGroup() != null ? r.getShaderGroup().getShaderGroupName() : null;
+		boolean ours = MOTION.equals(current) || MENU.equals(current) && blurLoaded != 0;
+		if (want != null && !want.equals(current)) {
+			if (current != null && !ours) return;
+			if (want.equals(MOTION)) MotionTexture.register();
+			String ns = want.substring(0, want.indexOf(':')), path = want.substring(want.indexOf(':') + 1);
+			r.loadShader(new ResourceLocation(ns, path));
+			blurLoaded = 1;
+		} else if (want == null && blurLoaded != 0) {
 			if (ours) r.stopUseShader();
 			blurLoaded = 0;
 		}
@@ -231,6 +239,21 @@ public final class NovexClient {
 				return true;
 			}
 
+			public boolean mask(int key, int size, dev.novex.client.core.Gfx.MaskSource source, float x1, float y1, float x2, float y2,
+					boolean flipX, boolean flipY, int color) {
+				Picture.mask(key, size, source, x1, y1, x2, y2, flipX, flipY, color);
+				return true;
+			}
+
+			public boolean glass(float x1, float y1, float x2, float y2, float radius, int style, int color) {
+				return Glass.draw(x1, y1, x2, y2, Math.round(radius * res.getScaleFactor()), style, color);
+			}
+
+			public boolean image(int[] argb, int w, int h, int version, float x, float y, float scale) {
+				Picture.draw(argb, w, h, version, x, y, scale);
+				return true;
+			}
+
 			public void clip(int x1, int y1, int x2, int y2) {
 				int f = res.getScaleFactor();
 				GL11.glEnable(GL11.GL_SCISSOR_TEST);
@@ -272,7 +295,7 @@ public final class NovexClient {
 	static final Game GAME = new Game() {
 		private Minecraft mc() { return Minecraft.getMinecraft(); }
 
-		public boolean active() { return mc().thePlayer != null && !mc().gameSettings.showDebugInfo; }
+		public boolean active() { return mc().thePlayer != null && (NovexCore.config.hitboxes || !mc().gameSettings.showDebugInfo); }
 		public int fps() { return Minecraft.getDebugFPS(); }
 
 		public int ping() {
@@ -286,6 +309,23 @@ public final class NovexClient {
 		public double y() { return mc().thePlayer.posY; }
 		public double z() { return mc().thePlayer.posZ; }
 		public String facing() { return mc().thePlayer.getHorizontalFacing().getName(); }
+
+		public String playerName() { return mc().thePlayer.getName(); }
+
+		public String menuBinding() { return net.minecraft.client.settings.GameSettings.getKeyDisplayString(menuKey.getKeyCode()); }
+		public String zoomBinding() { return net.minecraft.client.settings.GameSettings.getKeyDisplayString(zoomKey.getKeyCode()); }
+
+		public Object mapWorld() { return mc().theWorld; }
+
+		public int surfaceColor(int x, int z) {
+			net.minecraft.client.multiplayer.WorldClient world = mc().theWorld;
+			if (!world.getChunkProvider().chunkExists(x >> 4, z >> 4)) return 0;
+			net.minecraft.util.BlockPos pos = world.getHeight(new net.minecraft.util.BlockPos(x, 0, z)).down();
+			net.minecraft.block.state.IBlockState state = world.getBlockState(pos);
+			return 0xFF000000 | state.getBlock().getMapColor(state).colorValue;
+		}
+
+		public float mapYaw() { return mc().thePlayer.rotationYaw; }
 
 		public boolean down(Key key) {
 			net.minecraft.client.settings.GameSettings o = mc().gameSettings;
@@ -316,7 +356,7 @@ public final class NovexClient {
 		public List<Effect> effects() {
 			List<Effect> out = new ArrayList<Effect>();
 			for (PotionEffect e : mc().thePlayer.getActivePotionEffects())
-				out.add(new Effect(I18n.format(e.getEffectName()), e.getAmplifier(), e.getDuration(), e.getIsPotionDurationMax()));
+				out.add(new Effect(e.getEffectName(), I18n.format(e.getEffectName()), e.getAmplifier(), e.getDuration(), e.getIsPotionDurationMax()));
 			return out;
 		}
 

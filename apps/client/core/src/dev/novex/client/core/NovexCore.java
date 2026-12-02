@@ -14,6 +14,7 @@ public final class NovexCore {
 	public static boolean uiFont;
 	/** Set by the adapter each tick while the zoom key is held. */
 	public static boolean zooming;
+	private static Boolean appliedHitboxes;
 
 	public static void init(Path configDir) {
 		config = Config.load(configDir.resolve("novex-client.json"));
@@ -25,6 +26,22 @@ public final class NovexCore {
 
 	static void changed() {
 		if (onChange != null) onChange.run();
+	}
+
+	/** Applies only explicit module changes, leaving Minecraft's debug shortcut available. */
+	public static boolean hitboxesChanged() {
+		boolean enabled = config.hitboxes;
+		if (appliedHitboxes != null && appliedHitboxes == enabled) return false;
+		appliedHitboxes = enabled;
+		return true;
+	}
+
+	public static int hitboxArgb() {
+		return (Math.round(config.hitboxOpacity * 2.55f) << 24) | (config.hitboxColor & 0xFFFFFF);
+	}
+
+	public static float hitboxChannel(int shift) {
+		return ((hitboxArgb() >>> shift) & 255) / 255f;
 	}
 
 	public static float zoomedFov(float fov) {

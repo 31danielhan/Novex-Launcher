@@ -38,7 +38,8 @@ final class NovexScreen extends Screen {
 	/** No blur in a world: the HUD editor shows the game behind it. */
 	@Override
 	public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partial) {
-		if (minecraft.level == null) super.renderBackground(g, mouseX, mouseY, partial);
+		// In a world, the settings menu blurs the game behind it like frosted glass.
+		if (minecraft.level == null || gui.blursGame()) super.renderBackground(g, mouseX, mouseY, partial);
 	}
 
 	@Override
@@ -69,7 +70,7 @@ final class NovexScreen extends Screen {
 	@Override
 	public boolean keyPressed(int key, int scancode, int modifiers) {
 		if (NovexClient.menuKey.matches(key, scancode)) {
-			close();
+			gui.requestClose();
 			return true;
 		}
 		if (key == 259) {
@@ -88,7 +89,7 @@ final class NovexScreen extends Screen {
 	/** Esc: steps back from the settings to the editor, and closes from the editor. */
 	@Override
 	public void onClose() {
-		if (gui.escape()) close();
+		if (gui.escape()) gui.requestClose();
 	}
 
 	private void close() {
@@ -114,6 +115,7 @@ final class NovexScreen extends Screen {
 			case MULTIPLAYER: mc.setScreen(new net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen(this)); break;
 			case OPTIONS: mc.setScreen(new net.minecraft.client.gui.screens.options.OptionsScreen(this, mc.options)); break;
 			case QUIT: mc.stop(); break;
+			case TITLE: mc.setScreen(new net.minecraft.client.gui.screens.TitleScreen()); break;
 		}
 	}
 

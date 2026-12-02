@@ -4,7 +4,7 @@
 //!   cargo run --example launch -- instance:<id> <data-dir> [seconds]
 //!
 //! Downloads everything into <data-dir>, starts the game, prints its log and stops it
-//! after [seconds] (default 60). `loader` is vanilla|fabric|quilt|forge|neoforge; the loader
+//! after [seconds] (default 60). NOVEX_TEST_WORLD opens an existing local save as well. `loader` is vanilla|fabric|quilt|forge|neoforge; the loader
 //! version defaults to the recommended/newest stable one. Exits non-zero unless the game
 //! reached the title screen and was still running at the deadline.
 
@@ -135,7 +135,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .await?;
     println!("== java: {}", plan.java.display());
 
-    let mut child = game::command(&plan, &game_dir).spawn()?;
+    let world = std::env::var("NOVEX_TEST_WORLD").ok();
+    let mut command = game::command(&plan, &game_dir);
+    if let Some(world) = &world {
+        command.arg("--quickPlaySingleplayer").arg(world);
+    }
+    let mut child = command.spawn()?;
     let mut parser = game::logs::Log4jParser::default();
     let mut out = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut err = BufReader::new(child.stderr.take().unwrap()).lines();
@@ -143,12 +148,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::pin!(deadline);
     let mut reached_menu = false;
     let mut alive_at_deadline = false;
+    let mut joined_world = world.is_none();
     loop {
         tokio::select! {
             Ok(Some(l)) = out.next_line() => if let Some(l) = parser.feed(&l) {
                 // Printed once resources load, i.e. the title screen is up.
                 if l.text.contains("Sound engine started") {
                     reached_menu = true;
+                }
+                if l.text.contains("NovexTest joined the game") {
+                    joined_world = true;
                 }
                 println!("{}", l.text);
             },
@@ -163,7 +172,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     println!("== reached title screen: {reached_menu}, still running: {alive_at_deadline}");
-    if !(reached_menu && alive_at_deadline) {
+    if world.is_some() {
+        println!("== entered test world: {joined_world}");
+    }
+    if !(reached_menu && joined_world && alive_at_deadline) {
         std::process::exit(1);
     }
     Ok(())

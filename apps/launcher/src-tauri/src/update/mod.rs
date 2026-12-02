@@ -7,6 +7,7 @@
 pub mod ui;
 
 use serde::Serialize;
+use std::{future::Future, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
@@ -15,11 +16,12 @@ use crate::error::{msg, Result};
 use crate::AppState;
 
 /// The GitHub repository releases come from ("owner/name"). Set NOVEX_UPDATE_REPO at build
-/// time; GitHub Actions builds fall back to the repository they run in.
+/// time. Actions builds use their own repo; local release builds use the official repo.
 pub fn repo() -> Option<&'static str> {
     option_env!("NOVEX_UPDATE_REPO")
         .or(option_env!("GITHUB_REPOSITORY"))
         .filter(|r| r.contains('/'))
+        .or_else(|| (!tauri::is_dev()).then_some("31danielhan/Novex-Launcher"))
 }
 
 fn not_configured() -> crate::error::Error {
@@ -101,6 +103,47 @@ pub async fn app_update_check(app: AppHandle) -> Result<Option<AppUpdate>> {
     Ok(info)
 }
 
+async fn retry_download<T, E, F>(
+    mut download: impl FnMut() -> F,
+    retryable: impl Fn(&E) -> bool,
+) -> std::result::Result<T, E>
+where
+    F: Future<Output = std::result::Result<T, E>>,
+{
+    for delay in [2, 5, 10] {
+        match download().await {
+            Err(error) if retryable(&error) => {
+                tokio::time::sleep(Duration::from_secs(delay)).await;
+            }
+            result => return result,
+        }
+    }
+    download().await
+}
+
+fn transient_http(error: &reqwest::Error) -> bool {
+    error.is_connect()
+        || error.is_timeout()
+        || error.is_body()
+        || error
+            .status()
+            .is_some_and(|status| status.as_u16() == 429 || status.is_server_error())
+}
+
+fn transient_app_download(error: &tauri_plugin_updater::Error) -> bool {
+    match error {
+        tauri_plugin_updater::Error::Reqwest(error) => {
+            error.is_connect() || error.is_timeout() || error.is_body()
+        }
+        tauri_plugin_updater::Error::Network(reason) => reason
+            .strip_prefix("Download request failed with status: ")
+            .and_then(|status| status.split_whitespace().next())
+            .and_then(|status| status.parse::<u16>().ok())
+            .is_some_and(|status| status == 429 || (500..600).contains(&status)),
+        _ => false,
+    }
+}
+
 /// Downloads, verifies and installs the update found by the last check, then restarts.
 #[tauri::command]
 pub async fn app_update_install(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
@@ -114,17 +157,35 @@ pub async fn app_update_install(app: AppHandle, state: State<'_, AppState>) -> R
         .await
         .take()
         .ok_or_else(|| msg("No update is waiting. Check for updates first."))?;
-    let mut downloaded = 0u64;
-    let emitter = app.clone();
-    update
-        .download_and_install(
+    let download = || async {
+        let mut downloaded = 0u64;
+        let _ = app.emit("app-update-progress", ProgressEvent { downloaded, total: None });
+        update.download(
             |chunk, total| {
                 downloaded += chunk as u64;
-                let _ = emitter.emit("app-update-progress", ProgressEvent { downloaded, total });
+                let _ = app.emit("app-update-progress", ProgressEvent { downloaded, total });
             },
             || {},
         )
         .await
-        .map_err(|e| msg(format!("The update failed: {e}")))?;
+    };
+    let result = match retry_download(download, transient_app_download).await {
+        Ok(bytes) => {
+            // Minecraft may have started while the download was waiting for the network.
+            let running = state.running.lock().await;
+            if !running.is_empty() {
+                let mut pending = app.state::<Pending>().inner().0.lock().await;
+                pending.get_or_insert(update);
+                return Err(msg("Close Minecraft before updating the launcher."));
+            }
+            update.install(bytes)
+        }
+        Err(error) => Err(error),
+    };
+    if let Err(error) = result {
+        let mut pending = app.state::<Pending>().inner().0.lock().await;
+        pending.get_or_insert(update);
+        return Err(msg(format!("The update failed: {error}")));
+    }
     app.restart()
 }

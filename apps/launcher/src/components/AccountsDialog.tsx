@@ -9,6 +9,17 @@ import { t } from "../i18n";
 
 const faces = new Map<string, Promise<string | null>>();
 
+const avatarCacheKey = (name: string) => `novex.avatar.${name.toLowerCase()}`;
+
+function cachedFace(name: string): string | null {
+  try {
+    const face = localStorage.getItem(avatarCacheKey(name));
+    return face?.startsWith("data:image/png;base64,") ? face : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The face and hat layer cut from a skin, as an 8x8 image. */
 function drawFace(base64: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -34,35 +45,47 @@ function faceOf(name: string): Promise<string | null> {
     face = api
       .accountSkin(name)
       .then((skin) => (skin ? drawFace(skin) : null))
-      .catch(() => null);
+      .then((image) => {
+        try {
+          if (image) localStorage.setItem(avatarCacheKey(name), image);
+          else localStorage.removeItem(avatarCacheKey(name));
+        } catch {
+          // Display the fetched face even when WebView storage is unavailable.
+        }
+        return image;
+      })
+      .catch(() => {
+        faces.delete(name);
+        return cachedFace(name);
+      });
     faces.set(name, face);
   }
   return face;
 }
 
 export function Avatar({ account, size = 32 }: { account: Account; size?: number }) {
-  // undefined while loading; null means this name has no skin, which is Steve in game.
-  const [face, setFace] = useState<string | null | undefined>();
-  const [failed, setFailed] = useState(false);
+  const [face, setFace] = useState(() => ({ name: account.name, src: cachedFace(account.name) }));
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
-    setFace(undefined);
-    faceOf(account.name).then((f) => current && setFace(f));
+    faceOf(account.name).then((src) => {
+      if (current) setFace({ name: account.name, src });
+    });
     return () => {
       current = false;
     };
   }, [account.name]);
 
-  const src = face ?? (face === null ? `https://mc-heads.net/avatar/MHF_Steve/${size * 2}` : null);
-  if (src && !failed) {
+  const src = face.name === account.name ? face.src : cachedFace(account.name);
+  if (src && src !== failedSrc) {
     return (
       <img
         src={src}
         alt=""
         width={size}
         height={size}
-        onError={() => setFailed(true)}
+        onError={() => setFailedSrc(src)}
         className="shrink-0 rounded-[6px] [image-rendering:pixelated]"
       />
     );

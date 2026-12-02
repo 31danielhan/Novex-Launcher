@@ -117,10 +117,39 @@ fn read_gpu() -> Option<f32> {
     nvidia_smi()
 }
 
-/// Windows: nvidia-smi when an NVIDIA card is present; other vendors aren't covered.
+/// Windows: the 3D engines' load from Windows' own GPU counters, which every vendor reports
+/// (the same number Task Manager shows), or nvidia-smi if those aren't there.
 #[cfg(target_os = "windows")]
 fn read_gpu() -> Option<f32> {
-    nvidia_smi()
+    windows_counters().or_else(nvidia_smi)
+}
+
+#[cfg(target_os = "windows")]
+fn windows_counters() -> Option<f32> {
+    let text = output(
+        "typeperf",
+        &[
+            r"\GPU Engine(*engtype_3D)\Utilization Percentage",
+            "-sc",
+            "1",
+        ],
+    )?;
+    parse_typeperf(&text)
+}
+
+/// Sums one sample row of `typeperf` CSV: a quoted timestamp, then a quoted value per engine.
+#[cfg(any(target_os = "windows", test))]
+fn parse_typeperf(text: &str) -> Option<f32> {
+    let row = text
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with('"') && l[1..].starts_with(|c: char| c.is_ascii_digit()))?;
+    let values: Vec<f32> = row
+        .split(',')
+        .skip(1)
+        .filter_map(|v| v.trim_matches('"').trim().parse().ok())
+        .collect();
+    (!values.is_empty()).then(|| values.iter().sum::<f32>().min(100.0))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
@@ -174,6 +203,13 @@ pub async fn instance_stats(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sums_typeperf_engines() {
+        let csv = "\r\n\"(PDH-CSV 4.0)\",\"\\\\PC\\GPU Engine(pid_1_engtype_3D)\\Utilization Percentage\"\r\n\"11/17/2026 10:00:00.000\",\"12.5\",\"30.0\"\r\nExiting, please wait...\r\n";
+        assert_eq!(parse_typeperf(csv), Some(42.5));
+        assert_eq!(parse_typeperf("no data"), None);
+    }
 
     #[test]
     fn reads_own_process() {

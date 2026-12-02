@@ -1,5 +1,6 @@
+import { RemoteIcon } from "./RemoteIcon";
 import { t } from "../i18n";
-import { Loader2, Play, Square } from "lucide-react";
+import { Loader2, Play, Square, Trash2 } from "lucide-react";
 import { describe, loaderLabels, timeAgo, type Instance } from "../lib/api";
 import { statusOf, useLauncher, type Status } from "../launcher";
 import { Button, Card, cx } from "./ui";
@@ -8,7 +9,6 @@ import forgeIcon from "../assets/forge.png";
 import neoforgeIcon from "../assets/neoforge.png";
 import quiltIcon from "../assets/quilt.svg";
 import vanillaIcon from "../assets/vanilla.svg";
-import { VersionArt } from "./VersionArt";
 
 // Soft gradient per loader, like product thumbnails.
 const loaderTint: Record<Instance["loader"], string> = {
@@ -33,17 +33,7 @@ const loaderIcon: Record<Instance["loader"], { src: string; className?: string }
 
 export function InstanceIcon({ inst, size = 44 }: { inst: Instance; size?: number }) {
   const icon = inst.modpack?.iconUrl;
-  if (icon) {
-    return (
-      <img
-        src={icon}
-        alt=""
-        className="slot shrink-0 rounded-lg bg-raised object-cover [image-rendering:pixelated]"
-        style={{ width: size, height: size }}
-      />
-    );
-  }
-  return (
+  const fallback = (
     <div
       className={cx(
         "slot grid shrink-0 place-items-center rounded-lg bg-gradient-to-br font-display font-bold",
@@ -60,6 +50,7 @@ export function InstanceIcon({ inst, size = 44 }: { inst: Instance; size?: numbe
       />
     </div>
   );
+  return icon ? <RemoteIcon key={icon} url={icon} size={size} fallback={fallback} /> : fallback;
 }
 
 export function progressLabel(s: Status) {
@@ -110,29 +101,39 @@ export function ProgressBar({ s }: { s: Status }) {
 }
 
 export function InstanceCard({ inst }: { inst: Instance }) {
-  const { status, openContent } = useLauncher();
+  const { status, openContent, openDelete } = useLauncher();
   const s = statusOf(status, inst.id);
 
   return (
-    <Card className="lift-card relative isolate flex h-52 flex-col justify-end overflow-hidden p-4">
-      <VersionArt version={inst.version} className="absolute inset-0 -z-10" />
-      <div className="absolute inset-0 -z-10 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
+    <Card className="relative flex flex-col p-4 hover:border-accent/30">
       <button
         onClick={() => openContent(inst.id)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openDelete(inst.id);
+        }}
         aria-label={`Open ${inst.name}`}
-        className="absolute inset-0"
+        className="absolute inset-0 rounded-xl"
       />
       <div className="pointer-events-none relative flex items-center gap-3">
         <InstanceIcon inst={inst} size={40} />
-        <div className="min-w-0 flex-1 text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]">
+        <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{inst.name}</p>
-          <p className="truncate text-[12px] text-white/80">
+          <p className="truncate text-xs text-muted">
             {describe(inst)} · {s.state === "running" ? t("Running") : timeAgo(inst.lastPlayed)}
           </p>
         </div>
         <div className="pointer-events-auto">
           <PlayButton inst={inst} />
         </div>
+        <button
+          onClick={() => openDelete(inst.id)}
+          aria-label={t("Delete {name}", { name: inst.name })}
+          title={t("Delete")}
+          className="pointer-events-auto relative z-10 grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted hover:bg-danger/10 hover:text-danger"
+        >
+          <Trash2 size={15} />
+        </button>
       </div>
       <div className="relative">
         <ProgressBar s={s} />

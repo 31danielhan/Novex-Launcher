@@ -25,6 +25,11 @@ final class NovexScreen extends GuiScreen {
 		this.gui = gui;
 	}
 
+	/** Whether the game behind should be blurred: under the settings menu, not the HUD editor. */
+	boolean blursGame() {
+		return gui.blursGame();
+	}
+
 	@Override
 	public void drawScreen(int mouseX, int mouseY, float partial) {
 		// No dirt in a world: the HUD editor shows the game behind it. The home page gets a dark
@@ -66,9 +71,9 @@ final class NovexScreen extends GuiScreen {
 	/** The menu key closes; Esc steps back from the settings to the editor, then closes. */
 	@Override
 	protected void keyTyped(char c, int key) {
-		if (key == NovexClient.menuKey.getKeyCode()) close();
+		if (key == NovexClient.menuKey.getKeyCode()) gui.requestClose();
 		else if (key == Keyboard.KEY_ESCAPE) {
-			if (gui.escape()) close();
+			if (gui.escape()) gui.requestClose();
 		} else if (key == Keyboard.KEY_BACK) gui.backspace();
 		else if (c >= ' ') gui.typed(c);
 	}
@@ -94,6 +99,7 @@ final class NovexScreen extends GuiScreen {
 			case MULTIPLAYER: mc.displayGuiScreen(new net.minecraft.client.gui.GuiMultiplayer(this)); break;
 			case OPTIONS: mc.displayGuiScreen(new net.minecraft.client.gui.GuiOptions(this, mc.gameSettings)); break;
 			case QUIT: mc.shutdown(); break;
+			case TITLE: mc.displayGuiScreen(new net.minecraft.client.gui.GuiMainMenu()); break;
 		}
 	}
 }

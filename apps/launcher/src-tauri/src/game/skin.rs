@@ -1,8 +1,12 @@
-//! Lets an offline account wear the skin of the Minecraft player with its name.
+//! Lets an offline account wear the skin of the Minecraft player with its name, and gives Novex
+//! Client's home page the player's skin to draw.
 //!
 //! The game can't fetch a skin without a real session, so before launch the skin is downloaded
 //! into the instance's config folder, where Novex Client applies it. Only the player's own game
 //! shows it; a skin is never needed to play, so failures here don't stop a launch.
+//!
+//! Every account also gets a copy for the home page (`novex-menu-skin.png`), which only draws it:
+//! the game itself keeps using a Microsoft account's real skin.
 
 use std::path::Path;
 use std::time::Duration;
@@ -19,6 +23,9 @@ const IMAGE: &str = "novex-skin.png";
 /// Two lines: the account name, then "slim" or "wide".
 const INFO: &str = "novex-skin.txt";
 const TIMEOUT: Duration = Duration::from_secs(5);
+/// The home page's copy, for every account, with the same two-line info file.
+const MENU_IMAGE: &str = "novex-menu-skin.png";
+const MENU_INFO: &str = "novex-menu-skin.txt";
 
 struct Skin {
     png: Vec<u8>,
@@ -77,38 +84,74 @@ async fn fetch(http: &Client, name: &str) -> reqwest::Result<Option<Skin>> {
     Ok(Some(Skin { png, slim }))
 }
 
-fn clear(config: &Path) {
-    let _ = std::fs::remove_file(config.join(IMAGE));
-    let _ = std::fs::remove_file(config.join(INFO));
+/// A player's skin PNG and arm model (true for slim), by name.
+pub async fn fetch_skin(http: &Client, name: &str) -> reqwest::Result<Option<(Vec<u8>, bool)>> {
+    Ok(fetch(http, name).await?.map(|s| (s.png, s.slim)))
 }
 
-fn cached_for(config: &Path, name: &str) -> bool {
-    std::fs::read_to_string(config.join(INFO)).is_ok_and(|info| info.lines().next() == Some(name))
+fn clear(config: &Path, image: &str, info: &str) {
+    let _ = std::fs::remove_file(config.join(image));
+    let _ = std::fs::remove_file(config.join(info));
 }
 
-/// Before a launch: fetch the skin for an offline account, or clear it for any other. Offline
-/// play keeps the last skin fetched for this name.
-pub async fn sync(http: &Client, game_dir: &Path, name: &str, offline: bool) {
+fn cached_for(config: &Path, info: &str, name: &str) -> bool {
+    std::fs::read_to_string(config.join(info)).is_ok_and(|i| i.lines().next() == Some(name))
+}
+
+fn save(config: &Path, image: &str, info: &str, name: &str, skin: &Skin) {
+    let text = format!("{name}\n{}\n", if skin.slim { "slim" } else { "wide" });
+    let written = std::fs::create_dir_all(config)
+        .and_then(|_| std::fs::write(config.join(image), &skin.png))
+        .and_then(|_| std::fs::write(config.join(info), text));
+    if let Err(e) = written {
+        eprintln!("[skin] couldn't save the skin for {name}: {e}");
+        clear(config, image, info);
+    }
+}
+
+/// Before a launch: fetch the player's skin for the home page, and for an offline account also
+/// the one the game wears (cleared for any other account). Without a connection, the last skin
+/// fetched for this name stays.
+pub async fn sync(
+    http: &Client,
+    game_dir: &Path,
+    name: &str,
+    offline: bool,
+    own: Option<(Vec<u8>, bool)>,
+) {
     let config = game_dir.join("config");
     if !offline {
-        return clear(&config);
+        clear(&config, IMAGE, INFO);
+    }
+    let mut files = vec![(MENU_IMAGE, MENU_INFO)];
+    if offline {
+        files.push((IMAGE, INFO));
+    }
+    // An offline account given its own skin on the Skins page wears that one.
+    if let Some((png, slim)) = own {
+        let skin = Skin { png, slim };
+        for (image, info) in files {
+            save(&config, image, info, name, &skin);
+        }
+        return;
     }
     match fetch(http, name).await {
         Ok(Some(skin)) if is_square_png(&skin.png) => {
-            let info = format!("{name}\n{}\n", if skin.slim { "slim" } else { "wide" });
-            let written = std::fs::create_dir_all(&config)
-                .and_then(|_| std::fs::write(config.join(IMAGE), &skin.png))
-                .and_then(|_| std::fs::write(config.join(INFO), info));
-            if let Err(e) = written {
-                eprintln!("[skin] couldn't save the skin for {name}: {e}");
-                clear(&config);
+            for (image, info) in files {
+                save(&config, image, info, name, &skin);
             }
         }
-        Ok(_) => clear(&config),
+        Ok(_) => {
+            for (image, info) in files {
+                clear(&config, image, info);
+            }
+        }
         Err(e) => {
             eprintln!("[skin] couldn't fetch the skin for {name}: {e}");
-            if !cached_for(&config, name) {
-                clear(&config);
+            for (image, info) in files {
+                if !cached_for(&config, info, name) {
+                    clear(&config, image, info);
+                }
             }
         }
     }
@@ -174,8 +217,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("novex-skin-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(INFO), "Steve\nslim\n").unwrap();
-        assert!(cached_for(&dir, "Steve"));
-        assert!(!cached_for(&dir, "Alex"));
+        assert!(cached_for(&dir, INFO, "Steve"));
+        assert!(!cached_for(&dir, INFO, "Alex"));
+        assert!(!cached_for(&dir, MENU_INFO, "Steve"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

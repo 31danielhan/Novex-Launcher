@@ -21,8 +21,15 @@ public final class Config {
 	public boolean titleButton = true;
 	/** Novex's own title screen instead of Minecraft's. */
 	public boolean customHome = true;
+	/** Novex's language: "auto" follows Minecraft's language setting, otherwise a code like "zh". */
+	public String language = "auto";
+	/** The settings menu in its light glass look (false: dark). */
+	public boolean menuLight = true;
+	public String menuTheme;
+	public String menuSound = "Creamy";
+	public int menuVolume = 35;
 
-	/** Size set in the launcher, by element id: replaces the scale in `hud` when the game starts. */
+	/** Launcher preset size by element id, used until the player customizes the widget layout. */
 	public Map<String, Float> hudSize = new HashMap<String, Float>();
 	/** Dark plates behind HUD text and keys. */
 	public boolean hudPlates = true;
@@ -44,6 +51,8 @@ public final class Config {
 	public boolean keystrokes = true;
 	public boolean armor = true;
 	public boolean effects = true;
+	public boolean keybinds = true;
+	public boolean minimap = false;
 	public boolean toggleSprint = false;
 	public boolean zoom = true;
 	/** Field of view is divided by this while zooming. */
@@ -54,6 +63,9 @@ public final class Config {
 	public int motionBlurStrength = 50;
 
 	public boolean fullbright = false;
+	public boolean hitboxes = false;
+	public int hitboxColor = 0xFFFFFF;
+	public int hitboxOpacity = 100;
 
 	public boolean cameraStabilize = false;
 	/** 0 to 100. */
@@ -93,14 +105,10 @@ public final class Config {
 		c.motionBlurStrength = Math.max(0, Math.min(100, c.motionBlurStrength));
 		c.cameraStabilizeStrength = Math.max(0, Math.min(100, c.cameraStabilizeStrength));
 		if (c.hudSize == null) c.hudSize = new HashMap<String, Float>();
+		c.hitboxOpacity = Math.max(0, Math.min(100, c.hitboxOpacity));
 		c.hudPlateOpacity = Math.max(0, Math.min(100, c.hudPlateOpacity));
 		c.coordinatesDecimals = Math.max(0, Math.min(2, c.coordinatesDecimals));
-		for (Map.Entry<String, Float> e : c.hudSize.entrySet()) {
-			Layout l = c.hud.get(e.getKey());
-			if (l != null) l.scale = e.getValue();
-		}
 		c.file = file;
-		c.save();
 		return c;
 	}
 

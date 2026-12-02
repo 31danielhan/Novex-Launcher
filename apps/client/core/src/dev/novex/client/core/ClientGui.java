@@ -33,7 +33,8 @@ public final class ClientGui {
 	private Action action;
 
 	/** What the custom title screen asks the version to do: open the game's own screens, or quit. */
-	public enum Action { SINGLEPLAYER, MULTIPLAYER, OPTIONS, QUIT }
+	/** TITLE is Minecraft's own title screen, after the Novex home page is switched off. */
+	public enum Action { SINGLEPLAYER, MULTIPLAYER, OPTIONS, QUIT, TITLE }
 	private Hud.Element pending;
 	private float pendingBy;
 
@@ -53,6 +54,14 @@ public final class ClientGui {
 	/** Whether this is the custom title screen. */
 	public boolean isHome() {
 		return home != null;
+	}
+
+	/**
+	 * Whether the game behind should be blurred: under the settings menu, as frosted glass. Not in
+	 * the HUD editor, which shows the game as it is.
+	 */
+	public boolean blursGame() {
+		return settings && !homeShown;
 	}
 
 	/** The action the custom title screen wants done, once; screens check this every frame. */
@@ -76,7 +85,7 @@ public final class ClientGui {
 	/** Call when the screen closes for good. */
 	public void closed() {
 		NovexCore.editing = false;
-		NovexCore.config.save();
+		mouseUp();
 	}
 
 	/** Opens straight on the settings, e.g. from the title screen button. */
@@ -86,22 +95,32 @@ public final class ClientGui {
 		return this;
 	}
 
-	private boolean done;
+	private long closingAt;
+	private static final long CLOSE_TIME = 240_000_000L;
 
 	/** Closes the whole screen: the menu's close button, or a click outside it. */
 	void closeSettings() {
+		if (panel != null) panel.mouseUp();
 		if (home != null) {
 			// On the title screen, closing the settings goes back to it.
 			settings = false;
 			homeShown = true;
 			NovexCore.editing = false;
 			home.replay();
-		} else done = true;
+		} else requestClose();
 	}
 
 	/** Whether the screen should close now; screens check this every frame. */
 	public boolean done() {
-		return done;
+		return closingAt != 0 && System.nanoTime() - closingAt >= CLOSE_TIME;
+	}
+
+	public void requestClose() {
+		if (closingAt == 0) closingAt = System.nanoTime();
+	}
+
+	float visibility() {
+		return closingAt == 0 ? 1f : 1 - Motion.ease((System.nanoTime() - closingAt) / (float) CLOSE_TIME);
 	}
 
 	/** The menu's Edit HUD button: shows the HUD editor. */
@@ -143,7 +162,7 @@ public final class ClientGui {
 
 	public void render(Gfx g, Game game, int mx, int my) {
 		if (pending != null) {
-			Layout l = Hud.layout(pending, g, game);
+			Layout l = Hud.layout(pending, g, game, true);
 			l.scale = clampScale(l.scale + pendingBy);
 			NovexCore.config.hud.put(pending.id, l);
 			NovexCore.config.save();
@@ -158,6 +177,7 @@ public final class ClientGui {
 				NovexCore.uiFont = false;
 			}
 		} else if (settings) {
+			if (NovexCore.config.hitboxes && game.active()) Hud.drawWidgets(g, game);
 			NovexCore.uiFont = true;
 			try {
 				panel.render(g, game, mx, my);
@@ -211,6 +231,7 @@ public final class ClientGui {
 	// ---- Input --------------------------------------------------------------------------------
 
 	public void mouseDown(Gfx g, Game game, double mx, double my, int button) {
+		if (closingAt != 0) return;
 		if (homeShown) {
 			if (button == 0) home.mouseDown(mx, my);
 			return;
@@ -222,6 +243,7 @@ public final class ClientGui {
 		}
 		if (button != 0) return;
 		if (inside(mx, my, centerButton(g))) {
+			MenuSound.play(MenuSound.Cue.CLICK);
 			settings = true;
 			panel = new SettingsPanel(this);
 			return;
@@ -232,14 +254,19 @@ public final class ClientGui {
 		resizing = mx >= b[0] + b[2] - 6 && my >= b[1] + b[3] - 6;
 		grabX = (float) mx - b[0];
 		grabY = (float) my - b[1];
-		startScale = Hud.layout(held, g, game).scale;
+		startScale = Hud.layout(held, g, game, true).scale;
 		startW = b[2];
 	}
 
 	public void mouseDrag(Gfx g, Game game, double mx, double my) {
-		if (homeShown || settings || held == null) return;
+		if (settings && panel != null) {
+			panel.mouseDrag(mx);
+			return;
+		}
+		if (homeShown || held == null) return;
+		MenuSound.play(MenuSound.Cue.DRAG);
 		float[] b = Hud.box(held, g, game, true);
-		Layout l = Hud.layout(held, g, game);
+		Layout l = Hud.layout(held, g, game, true);
 		if (resizing) {
 			// Scale from the top-left corner so the dragged corner follows the mouse.
 			float width = Math.max(8f, (float) mx - b[0] + (startW - grabX));
@@ -268,6 +295,7 @@ public final class ClientGui {
 	}
 
 	public void mouseUp() {
+		if (panel != null) panel.mouseUp();
 		if (held != null) NovexCore.config.save();
 		held = null;
 		guideX = guideY = Float.NaN;
@@ -281,7 +309,7 @@ public final class ClientGui {
 		}
 		Hud.Element e = elementAt(g, game, mx, my);
 		if (e == null) return;
-		Layout l = Hud.layout(e, g, game);
+		Layout l = Hud.layout(e, g, game, true);
 		l.scale = clampScale(l.scale + (float) amount * 0.1f);
 		NovexCore.config.hud.put(e.id, l);
 		NovexCore.config.save();

@@ -1,15 +1,15 @@
-//! Game settings shared by every instance, so a new instance plays the way the others do.
+//! Game settings presets applied to an instance on request.
 //!
 //! Two parts:
 //! - Options set on the launcher's Game settings tab (video, controls and keybinds, chat, sound,
-//!   skin, accessibility). Before each launch they're written into the instance's `options.txt`,
+//!   skin, accessibility). Applying a preset writes to the selected instance's `options.txt`,
 //!   replacing only those lines. The format of each one is converted for the instance's version,
 //!   and options a version doesn't have are skipped. They're the vanilla options Sodium and other
 //!   performance mods read too, so those mods pick them up; their own config files are untouched.
 //!   1.8 has its own page: on versions before 1.9 its values win over the shared ones, and it adds
 //!   the options only those versions have.
 //! - A template: one instance's whole `options.txt` and, optionally, its `config` folder (mod
-//!   settings such as Sodium's), copied into instances that don't have their own yet. Keybinds are
+//!   settings such as Sodium's), copied when applying to instances that don't have their own yet. Keybinds are
 //!   stored differently before 1.13, so a template only goes to instances on the same side of it.
 
 use std::collections::BTreeMap;
@@ -396,6 +396,62 @@ pub fn merge(existing: &str, lines: &[(String, String)]) -> String {
     text
 }
 
+const GRAPHICS_BACKEND: &str = "preferredGraphicsBackend";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GraphicsBackend {
+    Default,
+    OpenGl,
+    Vulkan,
+}
+
+fn supports_graphics_backend(mc: &str) -> bool {
+    let parts: Vec<_> = mc.split('.').collect();
+    (2..=3).contains(&parts.len())
+        && parts.iter().all(|p| p.parse::<u32>().is_ok())
+        && version(mc) >= (26, 2, 0)
+}
+
+fn graphics_backend_line(options: &str) -> Option<&str> {
+    options.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        (key == GRAPHICS_BACKEND).then_some(value)
+    })
+}
+
+pub fn graphics_backend(game: &Path, mc: &str) -> Option<GraphicsBackend> {
+    if !supports_graphics_backend(mc) {
+        return None;
+    }
+    let options = std::fs::read_to_string(game.join("options.txt")).ok()?;
+    serde_json::from_str(graphics_backend_line(&options)?).ok()
+}
+
+pub fn set_graphics_backend(game: &Path, mc: &str, backend: GraphicsBackend) -> Result<()> {
+    if !supports_graphics_backend(mc) {
+        return Err(msg(
+            "Graphics API selection requires Minecraft 26.2 or later.",
+        ));
+    }
+    let file = game.join("options.txt");
+    let existing = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    if graphics_backend_line(&existing).is_none() {
+        return Err(msg(
+            "Launch this instance once to initialize its graphics settings.",
+        ));
+    }
+    let value = serde_json::to_string(&backend)?;
+    if graphics_backend_line(&existing) != Some(value.as_str()) {
+        std::fs::write(file, merge(&existing, &[(GRAPHICS_BACKEND.into(), value)]))?;
+    }
+    Ok(())
+}
+
 fn template_dir(paths: &Paths) -> PathBuf {
     paths.root.join("options-template")
 }
@@ -421,7 +477,7 @@ fn copy_missing(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Before a launch: start a fresh instance from the template, then write the launcher's options.
+/// Apply the launcher preset once, seeding a fresh instance from a compatible template.
 pub fn apply(
     paths: &Paths,
     inst: &Instance,
@@ -444,14 +500,39 @@ pub fn apply(
             }
         }
     }
-    if inst.use_game_options {
-        let lines = lines(&for_version(options, legacy, &inst.version), &inst.version);
-        if !lines.is_empty() {
-            let existing = std::fs::read_to_string(&file).unwrap_or_default();
-            std::fs::write(&file, merge(&existing, &lines))?;
+    let lines = lines(&for_version(options, legacy, &inst.version), &inst.version);
+    if !lines.is_empty() {
+        let existing = std::fs::read_to_string(&file).unwrap_or_default();
+        let updated = merge(&existing, &lines);
+        if existing != updated {
+            std::fs::write(&file, updated)?;
         }
     }
     Ok(())
+}
+
+/// Applies the saved Game Settings and Novex Client presets to one stopped instance.
+#[tauri::command]
+pub async fn game_presets_apply(state: State<'_, AppState>, instance_id: String) -> Result<()> {
+    let inst = instances::load(&state.paths, &instance_id)?;
+    let running = state.running.lock().await;
+    if running.contains_key(&instance_id) {
+        return Err(msg("Stop the game before applying launcher presets."));
+    }
+    let settings = state.settings.lock().await;
+    apply(
+        &state.paths,
+        &inst,
+        &settings.game_options,
+        &settings.game_options_legacy,
+        settings.template.as_ref(),
+    )?;
+    crate::client::apply(
+        &state.paths,
+        &inst,
+        &settings.client_options,
+        &settings.client_options_legacy,
+    )
 }
 
 /// Saves an instance's `options.txt` (and optionally its `config` folder) as the template.
@@ -612,6 +693,42 @@ mod tests {
         assert_eq!(lwjgl_code("key.keyboard.1"), Some(2));
         assert_eq!(lwjgl_code("key.keyboard.f5"), Some(63));
         assert_eq!(lwjgl_code("key.mouse.4"), Some(-97));
+    }
+
+    #[test]
+    fn selects_graphics_backend_only_for_initialized_supported_games() {
+        let dir = std::env::temp_dir().join(format!("novex-backend-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = dir.join("options.txt");
+        assert!(set_graphics_backend(&dir, "26.2", GraphicsBackend::Vulkan).is_err());
+        std::fs::write(
+            &options,
+            "preferredGraphicsBackend:\"default\"\nmaxFps:120\n",
+        )
+        .unwrap();
+        for mc in ["1.21.11", "26.1.2", "26.2-snapshot-1"] {
+            assert_eq!(graphics_backend(&dir, mc), None);
+            assert!(set_graphics_backend(&dir, mc, GraphicsBackend::Vulkan).is_err());
+        }
+        assert_eq!(
+            graphics_backend(&dir, "26.2"),
+            Some(GraphicsBackend::Default)
+        );
+        set_graphics_backend(&dir, "26.3", GraphicsBackend::Vulkan).unwrap();
+        assert_eq!(
+            graphics_backend(&dir, "26.3"),
+            Some(GraphicsBackend::Vulkan)
+        );
+        assert_eq!(
+            std::fs::read_to_string(&options).unwrap(),
+            "preferredGraphicsBackend:\"vulkan\"\nmaxFps:120\n"
+        );
+        set_graphics_backend(&dir, "26.3", GraphicsBackend::OpenGl).unwrap();
+        assert_eq!(
+            graphics_backend(&dir, "26.3"),
+            Some(GraphicsBackend::OpenGl)
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

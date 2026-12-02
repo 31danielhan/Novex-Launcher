@@ -12,6 +12,7 @@ pub mod java;
 pub mod loaders;
 pub mod platform;
 pub mod settings;
+mod skins;
 pub mod update;
 
 use std::collections::HashMap;
@@ -96,6 +97,15 @@ pub fn run() {
             game::running_instances,
             game::stats::instance_stats,
             game::skin::account_skin,
+            skins::skin_lookup,
+            skins::skin_current,
+            skins::skin_library,
+            skins::skin_library_add,
+            skins::skin_library_remove,
+            skins::skin_apply,
+            skins::skin_read_file,
+            skins::skin_write_file,
+            game_options::game_presets_apply,
             game_options::game_template_set,
             game_options::game_template_clear,
             instances::instances_list,

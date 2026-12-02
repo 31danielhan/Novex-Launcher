@@ -2,7 +2,7 @@
   "providers": [
     {
       "type": "ttf",
-      "file": "novex-client:poppins.ttf",
+      "file": "novex-client:inter.ttf",
       "size": 8.5,
       "oversample": 5.0,
       "shift": [

@@ -414,17 +414,6 @@ pub async fn install(
         })?;
         let path = content_path(paths, &inst.id, kind, &version.file.filename)?;
 
-        // Updating: remove the previous file of this project, keeping it disabled if it was.
-        let mut was_disabled = false;
-        for old in manifest.items.iter().filter(|t| {
-            t.source == source && t.project_id == project && t.file != version.file.filename
-        }) {
-            if let Ok(p) = content_path(paths, &inst.id, old.kind, &old.file) {
-                was_disabled |= with_disabled(&p).exists();
-                let _ = std::fs::remove_file(with_disabled(&p));
-                let _ = std::fs::remove_file(p);
-            }
-        }
         downloads::fetch_all(
             http,
             vec![Download {
@@ -436,6 +425,17 @@ pub async fn install(
             |_, _| {},
         )
         .await?;
+        // Replace the previous file only after the new download has been verified.
+        let mut was_disabled = false;
+        for old in manifest.items.iter().filter(|t| {
+            t.source == source && t.project_id == project && t.file != version.file.filename
+        }) {
+            if let Ok(p) = content_path(paths, &inst.id, old.kind, &old.file) {
+                was_disabled |= with_disabled(&p).exists();
+                let _ = std::fs::remove_file(with_disabled(&p));
+                let _ = std::fs::remove_file(p);
+            }
+        }
         if was_disabled {
             set_enabled(paths, &inst.id, kind, &version.file.filename, false)?;
         }

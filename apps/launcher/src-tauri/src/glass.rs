@@ -1,5 +1,7 @@
 //! A light blur behind glass themes. macOS's blur materials paint a nearly solid grey layer, so the
 //! blur view is added and then faded: the desktop shows through, softened, under the window's tint.
+//! Windows uses Acrylic, with the strength setting its tint. Linux has no blur API for apps (it's
+//! up to the compositor), so the window there is see-through without a blur.
 
 /// How strongly the blur view shows when none is given: 0 is a clear window, 1 the full grey
 /// material.
@@ -24,12 +26,36 @@ pub fn window_glass(
         };
         window.set_theme(Some(theme)).map_err(|e| e.to_string())?;
     }
-    use tauri::window::{Effect, EffectState, EffectsBuilder};
-    #[cfg(not(target_os = "macos"))]
-    let _ = strength;
     if !on {
         return window.set_effects(None).map_err(|e| e.to_string());
     }
+    apply(
+        &window,
+        strength.map(|s| s.clamp(0.0, 1.0)),
+        dark.unwrap_or(false),
+    )
+}
+
+/// Acrylic always blurs fully; the strength sets how much of its frosted tint shows, and no
+/// strength at all leaves a clear window.
+#[cfg(target_os = "windows")]
+fn apply(window: &tauri::WebviewWindow, strength: Option<f64>, dark: bool) -> Result<(), String> {
+    use tauri::window::{Color, Effect, EffectsBuilder};
+    let strength = strength.unwrap_or(0.5);
+    if strength < 0.05 {
+        return window.set_effects(None).map_err(|e| e.to_string());
+    }
+    let shade = if dark { 32 } else { 238 };
+    let effects = EffectsBuilder::new()
+        .effect(Effect::Acrylic)
+        .color(Color(shade, shade, shade, (strength * 160.0) as u8))
+        .build();
+    window.set_effects(effects).map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn apply(window: &tauri::WebviewWindow, strength: Option<f64>, _dark: bool) -> Result<(), String> {
+    use tauri::window::{Effect, EffectState, EffectsBuilder};
     window
         .set_effects(
             EffectsBuilder::new()
@@ -41,13 +67,15 @@ pub fn window_glass(
     #[cfg(target_os = "macos")]
     {
         let ns = window.ns_window().map_err(|e| e.to_string())? as usize;
-        let strength = strength.unwrap_or(DEFAULT_STRENGTH).clamp(0.0, 1.0);
+        let strength = strength.unwrap_or(DEFAULT_STRENGTH);
         window
             .run_on_main_thread(move || unsafe {
                 fade(ns as *mut objc2::runtime::AnyObject, strength)
             })
             .map_err(|e| e.to_string())?;
     }
+    #[cfg(not(target_os = "macos"))]
+    let _ = strength;
     Ok(())
 }
 

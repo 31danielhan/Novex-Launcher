@@ -59,6 +59,8 @@ where
     progress("Preparing version", 0, 0);
     let vanilla = version::version_json(http, paths, target.version).await?;
 
+    // The Java version is only known for Java the launcher picks, not a custom path.
+    let mut java_major = None;
     let java = match &settings.java_path {
         Some(p) => {
             let p = PathBuf::from(p);
@@ -81,9 +83,17 @@ where
             let force_x64 = cfg!(all(target_os = "macos", target_arch = "aarch64"))
                 && loader_java.is_none()
                 && !vanilla.has_arm64_mac_natives();
-            let component = loader_java
+            let mut component = loader_java
                 .as_deref()
                 .unwrap_or_else(|| vanilla.java_component());
+            // Like OneClient, modded versions made for Java 21 run on Java 25: the same game
+            // with a faster JVM (compact object headers, a newer JIT).
+            if matches!(target.loader, LoaderKind::Fabric | LoaderKind::Quilt)
+                && component == "java-runtime-delta"
+            {
+                component = "java-runtime-epsilon";
+            }
+            java_major = java::major_version(component);
             java::ensure_runtime(http, paths, component, force_x64, |d, t| {
                 progress("Downloading Java", d, t)
             })
@@ -185,6 +195,7 @@ where
             target.loader == LoaderKind::Forge,
             log_config,
             &vars,
+            java_major,
         ),
     })
 }
@@ -197,27 +208,64 @@ fn substitute(arg: &str, vars: &HashMap<&str, String>) -> String {
     out
 }
 
+/// Managed Java 21+ with a large heap can use ZGC to reduce collection pauses. Let the JVM size
+/// the young generation and honor a custom collector, since mixing collectors prevents startup.
+fn java_flags(settings: &Settings, major: Option<u32>) -> Vec<String> {
+    let heap = settings.max_memory_mb;
+    let mut flags = vec![
+        format!("-Xmx{heap}M"),
+        format!("-Xms{}M", heap.min(512)),
+        "-Dlog4j2.formatMsgNoLookups=true".into(),
+        "-Djava.net.useSystemProxies=false".into(),
+    ];
+    let custom_collector = settings
+        .jvm_args
+        .split_whitespace()
+        .filter_map(|arg| {
+            arg.strip_prefix("-XX:+")
+                .or_else(|| arg.strip_prefix("-XX:-"))
+        })
+        .any(|name| {
+            matches!(
+                name,
+                "UseG1GC"
+                    | "UseZGC"
+                    | "UseShenandoahGC"
+                    | "UseParallelGC"
+                    | "UseParallelOldGC"
+                    | "UseConcMarkSweepGC"
+                    | "UseSerialGC"
+                    | "UseEpsilonGC"
+            )
+        });
+    if !custom_collector {
+        if cfg!(target_pointer_width = "64") && heap >= 8192 && major.is_some_and(|m| m >= 21) {
+            flags.push("-XX:+UseZGC".into());
+            if major.is_some_and(|m| m <= 22) {
+                flags.push("-XX:+ZGenerational".into());
+            }
+        } else {
+            flags.extend(["-XX:+UseG1GC".into(), "-XX:+ParallelRefProcEnabled".into()]);
+        }
+    }
+    if major.is_some_and(|m| m >= 21) {
+        flags.push("--add-modules=jdk.incubator.vector".into());
+    }
+    if major.is_some_and(|m| m >= 25) {
+        flags.push("-XX:+UseCompactObjectHeaders".into());
+    }
+    flags
+}
+
 fn build_args(
     v: &VersionJson,
     settings: &Settings,
     old_forge: bool,
     log_config: Option<String>,
     vars: &HashMap<&str, String>,
+    java_major: Option<u32>,
 ) -> Vec<String> {
-    let mut jvm = vec![
-        format!("-Xmx{}M", settings.max_memory_mb),
-        // The garbage collector settings the official launcher uses, for fewer stutters.
-        "-XX:+UnlockExperimentalVMOptions".into(),
-        "-XX:+UseG1GC".into(),
-        "-XX:G1NewSizePercent=20".into(),
-        "-XX:G1ReservePercent=20".into(),
-        "-XX:MaxGCPauseMillis=50".into(),
-        "-XX:+ParallelRefProcEnabled".into(),
-        "-XX:+UseStringDeduplication".into(),
-        "-XX:G1HeapRegionSize=32M".into(),
-        format!("-Xms{}M", settings.max_memory_mb.min(512)),
-        "-Dlog4j2.formatMsgNoLookups=true".to_string(),
-    ];
+    let mut jvm = java_flags(settings, java_major);
     jvm.extend(log_config);
     jvm.extend(settings.jvm_args.split_whitespace().map(str::to_string));
 
@@ -264,6 +312,10 @@ pub fn command(plan: &LaunchPlan, game_dir: &Path) -> tokio::process::Command {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // Keep inherited proxy variables out of Minecraft and its mods.
+    for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "SOCKS_PROXY"] {
+        cmd.env_remove(key).env_remove(key.to_ascii_lowercase());
+    }
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     cmd
@@ -379,29 +431,11 @@ async fn start(app: &AppHandle, state: &AppState, id: &str) -> Result<()> {
         emit("Checking performance mods", 0, 0);
         let _ = crate::client::install_companions(&state.http, &state.paths, &inst, false).await;
     }
-    skin::sync(
-        &state.http,
-        &game_dir,
-        &creds.name,
-        creds.user_type == "legacy",
-    )
-    .await;
-    {
-        let global = state.settings.lock().await;
-        crate::game_options::apply(
-            &state.paths,
-            &inst,
-            &global.game_options,
-            &global.game_options_legacy,
-            global.template.as_ref(),
-        )?;
-        crate::client::apply(
-            &state.paths,
-            &inst,
-            &global.client_options,
-            &global.client_options_legacy,
-        )?;
-    }
+    let offline = creds.user_type == "legacy";
+    let own = offline
+        .then(|| crate::skins::offline_skin(&state.paths.root, &creds.uuid))
+        .flatten();
+    skin::sync(&state.http, &game_dir, &creds.name, offline, own).await;
     emit("Starting", 0, 0);
     let mut child = command(&plan, &game_dir).spawn().map_err(|e| {
         msg(format!(
@@ -480,4 +514,32 @@ pub async fn kill_instance(state: State<'_, AppState>, id: String) -> Result<()>
 #[tauri::command]
 pub async fn running_instances(state: State<'_, AppState>) -> Result<Vec<String>> {
     Ok(state.running.lock().await.keys().cloned().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collector_follows_managed_runtime_heap_and_custom_args() {
+        let mut settings = Settings {
+            max_memory_mb: 4096,
+            ..Settings::default()
+        };
+        let has = |settings: &Settings, java, arg: &str| {
+            java_flags(settings, java).iter().any(|f| f == arg)
+        };
+        assert!(has(&settings, Some(21), "-XX:+UseG1GC"));
+        settings.max_memory_mb = 8192;
+        assert!(has(&settings, None, "-XX:+UseG1GC"));
+        if cfg!(target_pointer_width = "64") {
+            assert!(has(&settings, Some(21), "-XX:+ZGenerational"));
+            assert!(has(&settings, Some(25), "-XX:+UseZGC"));
+            assert!(!has(&settings, Some(25), "-XX:+ZGenerational"));
+        }
+        settings.jvm_args = "-XX:+UseSerialGC".into();
+        for arg in ["-XX:+UseG1GC", "-XX:+UseZGC", "-XX:+ParallelRefProcEnabled"] {
+            assert!(!has(&settings, Some(25), arg));
+        }
+    }
 }

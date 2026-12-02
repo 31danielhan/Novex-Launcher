@@ -19,18 +19,31 @@ public interface Game {
 	}
 
 	final class Effect {
-		public final String name;
+		public final String id, name;
 		public final int amplifier;
 		public final int ticks;
 		public final boolean infinite;
 
-		public Effect(String name, int amplifier, int ticks, boolean infinite) {
+		public Effect(String id, String name, int amplifier, int ticks, boolean infinite) {
+			this.id = id;
 			this.name = name;
 			this.amplifier = amplifier;
 			this.ticks = ticks;
 			this.infinite = infinite;
 		}
 	}
+
+	String playerName();
+	String menuBinding();
+	String zoomBinding();
+
+	/** World identity, used to discard cached terrain whenever the player changes worlds. */
+	Object mapWorld();
+
+	/** Opaque ARGB for one loaded surface column, or zero when unavailable. Never loads chunks. */
+	int surfaceColor(int x, int z);
+
+	float mapYaw();
 
 	/** False before a world is loaded, or while the debug screen covers the HUD. */
 	boolean active();

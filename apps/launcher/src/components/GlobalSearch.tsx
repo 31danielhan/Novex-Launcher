@@ -125,10 +125,10 @@ export function GlobalSearch() {
           else return;
           e.preventDefault();
         }}
-        placeholder={t("Search settings, instances, mods")}
+        placeholder={t("Search")}
         aria-label={t("Search settings, instances, mods")}
         spellCheck={false}
-        className="glass hairline shadow-card h-10 w-full rounded-lg border bg-surface pl-9 pr-3 text-[13px] outline-none transition placeholder:text-muted focus:border-accent/60"
+        className="hairline h-10 w-full rounded-lg border bg-surface pl-9 pr-3 text-[13px] outline-none transition placeholder:text-muted focus:border-accent/60"
       />
       {open && results.length > 0 && (
         <div className="hairline absolute right-0 top-full z-40 mt-2 max-h-96 w-96 overflow-y-auto rounded-xl border bg-surface p-1.5 shadow-2xl">

@@ -79,11 +79,20 @@ public final class NovexClient implements ClientModInitializer {
 	}
 
 	private static void tick(Minecraft mc) {
+		if (NovexCore.hitboxesChanged()) {
+			mc.debugEntries.setStatus(
+					net.minecraft.client.gui.components.debug.DebugScreenEntries.ENTITY_HITBOXES,
+					NovexCore.config.hitboxes
+							? net.minecraft.client.gui.components.debug.DebugScreenEntryStatus.ALWAYS_ON
+							: net.minecraft.client.gui.components.debug.DebugScreenEntryStatus.NEVER);
+		}
 		if (!applied) {
 			apply(mc);
 			applied = true;
 		}
-		while (menuKey.consumeClick()) mc.gui.setScreen(new NovexScreen(mc.gui.screen(), true));
+		while (menuKey.consumeClick()) {
+			if (!(mc.gui.screen() instanceof NovexScreen)) mc.gui.setScreen(new NovexScreen(mc.gui.screen(), true));
+		}
 
 		// Smooth camera while zoomed, like a spyglass; put the player's own choice back afterwards.
 		boolean z = NovexCore.config.zoom && zoomKey.isDown() && mc.gui.screen() == null;
@@ -106,7 +115,7 @@ public final class NovexClient implements ClientModInitializer {
 	}
 
 	private static net.minecraft.network.chat.Style uiFont() {
-		int scale = (int) Math.round((double) net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScale());
+		int scale = (int) Math.round(net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScale() * drawScale);
 		return UI_FONTS[Math.max(1, Math.min(8, scale))];
 	}
 
@@ -120,13 +129,17 @@ public final class NovexClient implements ClientModInitializer {
 	}
 
 	static net.minecraft.network.chat.Component iconText(int codepoint, boolean big) {
-		int scale = Math.max(1, Math.min(8, (int) Math.round((double) Minecraft.getInstance().getWindow().getGuiScale())));
+		int scale = Math.max(1, Math.min(8, (int) Math.round(Minecraft.getInstance().getWindow().getGuiScale() * drawScale)));
 		return net.minecraft.network.chat.Component.literal(new String(Character.toChars(codepoint))).withStyle((big ? BIG_ICON_FONTS : ICON_FONTS)[scale]);
 	}
 
 	static net.minecraft.network.chat.Component ui(String s) {
 		return net.minecraft.network.chat.Component.literal(s).withStyle(uiFont());
 	}
+
+	/** How much the drawing is scaled right now (Gfx.push), so text picks glyphs made for its real size. */
+	static float drawScale = 1f;
+	private static final java.util.ArrayDeque<Float> SCALES = new java.util.ArrayDeque<Float>();
 
 	static Gfx gfx(GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
@@ -136,20 +149,29 @@ public final class NovexClient implements ClientModInitializer {
 			public float pixels() { return (float) mc.getWindow().getGuiScale(); }
 			public void fill(int x1, int y1, int x2, int y2, int color) { g.fill(x1, y1, x2, y2, color); }
 			public void text(String s, int x, int y, int color, boolean shadow) {
-				if (NovexCore.uiFont) g.text(mc.font, ui(s), x, y, color, false);
+				if (NovexCore.uiFont && SdfText.TEXT.can(s)) SdfText.TEXT.draw(g, s, x, y, color);
+				else if (NovexCore.uiFont) g.text(mc.font, ui(s), x, y, color, false);
 				else g.text(mc.font, s, x, y, color, shadow);
 			}
-			public int textWidth(String s) { return NovexCore.uiFont ? mc.font.width(ui(s)) : mc.font.width(s); }
+			public int textWidth(String s) {
+				if (NovexCore.uiFont && SdfText.TEXT.can(s)) return (int) Math.ceil(SdfText.TEXT.width(s));
+				return NovexCore.uiFont ? mc.font.width(ui(s)) : mc.font.width(s);
+			}
 			public int lineHeight() { return mc.font.lineHeight; }
 			public void item(Object stack, int x, int y) { g.item((ItemStack) stack, x, y); }
 
 			public void push(float x, float y, float scale) {
+				SCALES.push(drawScale);
+				drawScale *= scale;
 				g.pose().pushMatrix();
 				g.pose().translate(x, y);
 				g.pose().scale(scale, scale);
 			}
 
-			public void pop() { g.pose().popMatrix(); }
+			public void pop() {
+				g.pose().popMatrix();
+				drawScale = SCALES.isEmpty() ? 1f : SCALES.pop();
+			}
 
 			public boolean icon(String id, int x, int y) {
 				try {
@@ -164,7 +186,25 @@ public final class NovexClient implements ClientModInitializer {
 			}
 
 			public boolean symbol(int codepoint, int x, int y, boolean big, int color) {
+				if (SdfText.ICONS.icon(g, codepoint, x, y, big ? dev.novex.client.core.Icons.BIG : dev.novex.client.core.Icons.SMALL, color)) return true;
 				g.text(mc.font, iconText(codepoint, big), x, y, color, false);
+				return true;
+			}
+
+			public boolean mask(int key, int size, Gfx.MaskSource source, float x1, float y1, float x2, float y2, boolean flipX,
+					boolean flipY, int color) {
+				Picture.mask(g, key, size, source, x1, y1, x2, y2, flipX, flipY, color);
+				return true;
+			}
+
+			public boolean glass(float x1, float y1, float x2, float y2, float radius, int style, int color) {
+				int px = Math.round((float) (radius * mc.getWindow().getGuiScale() * drawScale));
+				Glass.draw(g, x1, y1, x2, y2, px, style, color);
+				return true;
+			}
+
+			public boolean image(int[] argb, int w, int h, int version, float x, float y, float scale) {
+				Picture.draw(g, argb, w, h, version, x, y, scale);
 				return true;
 			}
 
@@ -213,7 +253,7 @@ public final class NovexClient implements ClientModInitializer {
 	static final Game GAME = new Game() {
 		private Minecraft mc() { return Minecraft.getInstance(); }
 
-		public boolean active() { return mc().player != null && !mc().getDebugOverlay().showDebugScreen(); }
+		public boolean active() { return mc().player != null && (NovexCore.config.hitboxes || !mc().getDebugOverlay().showDebugScreen()); }
 		public int fps() { return mc().getFps(); }
 
 		public int ping() {
@@ -227,6 +267,23 @@ public final class NovexClient implements ClientModInitializer {
 		public double y() { return mc().player.getY(); }
 		public double z() { return mc().player.getZ(); }
 		public String facing() { return mc().player.getDirection().getName(); }
+
+		public String playerName() { return mc().player.getName().getString(); }
+
+		public String menuBinding() { return menuKey.getTranslatedKeyMessage().getString(); }
+		public String zoomBinding() { return zoomKey.getTranslatedKeyMessage().getString(); }
+
+		public Object mapWorld() { return mc().level; }
+
+		public int surfaceColor(int x, int z) {
+			var level = mc().level;
+			if (!level.getChunkSource().hasChunk(x >> 4, z >> 4)) return 0;
+			int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+			var pos = new net.minecraft.core.BlockPos(x, y, z);
+			return 0xFF000000 | level.getBlockState(pos).getMapColor(level, pos).col;
+		}
+
+		public float mapYaw() { return mc().player.getYRot(); }
 
 		public boolean down(Key key) {
 			var o = mc().options;
@@ -254,7 +311,7 @@ public final class NovexClient implements ClientModInitializer {
 		public List<Effect> effects() {
 			List<Effect> out = new ArrayList<>();
 			for (MobEffectInstance e : mc().player.getActiveEffects())
-				out.add(new Effect(e.getEffect().value().getDisplayName().getString(), e.getAmplifier(),
+				out.add(new Effect(e.getEffect().value().getDescriptionId(), e.getEffect().value().getDisplayName().getString(), e.getAmplifier(),
 						e.getDuration(), e.isInfiniteDuration()));
 			return out;
 		}

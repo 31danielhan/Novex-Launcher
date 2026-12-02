@@ -39,6 +39,40 @@ public interface Gfx {
 		return false;
 	}
 
+	/**
+	 * Draws a picture: `argb` holds w×h pixels, row by row, drawn at (x, y) with each pixel `scale`
+	 * units wide. `version` changes whenever the pixels do, so the texture is only uploaded then.
+	 * There's one picture slot. Returns false where the version can't, and callers draw it another way.
+	 */
+	default boolean image(int[] argb, int w, int h, int version, float x, float y, float scale) {
+		return false;
+	}
+
+	/** White pixels with alpha for a mask texture, made only the first time a mask is drawn. */
+	interface MaskSource {
+		int[] pixels();
+	}
+
+	/**
+	 * Draws a mask texture, tinted `color`, over (x1, y1)-(x2, y2), mirrored left-right and/or up-down.
+	 * The texture (size×size, from `source`) is made once per `key` and kept. Rounded shapes are built
+	 * from these corners: a handful of draws instead of a fill for every row of every curve. Returns
+	 * false where the version can't, and callers draw it another way.
+	 */
+	default boolean mask(int key, int size, MaskSource source, float x1, float y1, float x2, float y2, boolean flipX,
+			boolean flipY, int color) {
+		return false;
+	}
+
+	/**
+	 * A glass shape drawn by a shader: a rounded rectangle with corners `radius` units round, tinted
+	 * `color`, with a rim light and sheen. Style 0 is a panel, 1 a card. Returns false where the
+	 * version can't, and callers draw a plain rounded shape instead.
+	 */
+	default boolean glass(float x1, float y1, float x2, float y2, float radius, int style, int color) {
+		return false;
+	}
+
 	/** Clips drawing to a rectangle in screen GUI pixels (not affected by push) until {@link #noClip()}. */
 	void clip(int x1, int y1, int x2, int y2);
 

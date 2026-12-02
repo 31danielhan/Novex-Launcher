@@ -4,6 +4,6 @@
 	"version": "1.0.0",
 	"environment": "client",
 	"entrypoints": {
-		"fabric-client-gametest": ["dev.novex.client.test.HudGameTest"]
+		"fabric-client-gametest": ["dev.novex.client.test.HitboxesGameTest", "dev.novex.client.test.HudGameTest"]
 	}
 }

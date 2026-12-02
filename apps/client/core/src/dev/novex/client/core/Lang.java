@@ -25,11 +25,37 @@ public final class Lang {
 
 	private Lang() {}
 
+	/** The languages Novex can show, each named in its own language, for the Language setting. */
+	static final String[] NAMES = {"English", "中文", "Español", "Français", "Deutsch", "Português", "Русский", "日本語", "한국어"};
+
+	/** The chosen language's column: Novex's own setting if it has one, otherwise Minecraft's. */
+	private static int column() {
+		Config c = NovexCore.config;
+		if (c != null && c.language != null && !c.language.equals("auto")) {
+			for (int i = 0; i < CODES.length; i++) if (CODES[i].equals(c.language)) return i;
+		}
+		refresh();
+		return current;
+	}
+
+	/** The language code after `code` in the Language setting's cycle: auto, then each language. */
+	static String next(String code) {
+		if (code == null || code.equals("auto")) return CODES[0];
+		for (int i = 0; i < CODES.length; i++) if (CODES[i].equals(code)) return i + 1 < CODES.length ? CODES[i + 1] : "auto";
+		return "auto";
+	}
+
+	/** A language code's name in its own language; "auto" is "Same as game" in the current one. */
+	static String name(String code) {
+		for (int i = 0; i < CODES.length; i++) if (CODES[i].equals(code)) return NAMES[i];
+		return tr("Same as game");
+	}
+
 	/** {@code en} in the current language, with {name} placeholders filled from name/value pairs. */
 	public static String tr(String en, Object... pairs) {
-		refresh();
-		String[] row = current == 0 ? null : ROWS.get(en);
-		String s = row != null && row[current] != null ? row[current] : en;
+		int col = column();
+		String[] row = col == 0 ? null : ROWS.get(en);
+		String s = row != null && row[col] != null ? row[col] : en;
 		for (int i = 0; i + 1 < pairs.length; i += 2) s = s.replace("{" + pairs[i] + "}", String.valueOf(pairs[i + 1]));
 		return s;
 	}
@@ -70,6 +96,23 @@ public final class Lang {
 		// Title screen
 		add("Singleplayer", "单人游戏", "Un jugador", "Solo", "Einzelspieler", "Um jogador", "Одиночная игра", "シングルプレイ", "싱글플레이");
 		add("Multiplayer", "多人游戏", "Multijugador", "Multijoueur", "Mehrspieler", "Multijogador", "Сетевая игра", "マルチプレイ", "멀티플레이");
+		add("All modules", "全部模组", "Todos los módulos", "Tous les modules", "Alle Module", "Todos os módulos", "Все модули", "すべてのモジュール", "모든 모듈");
+		add("Client", "客户端", "Cliente", "Client", "Client", "Cliente", "Клиент", "クライアント", "클라이언트");
+		add("Search", "搜索", "Buscar", "Rechercher", "Suchen", "Pesquisar", "Поиск", "検索", "검색");
+		add("Light mode", "浅色模式", "Modo claro", "Mode clair", "Heller Modus", "Modo claro", "Светлая тема", "ライトモード", "라이트 모드");
+		add("A light glass menu, or a dark one.", "浅色玻璃菜单，或深色菜单。", "Un menú de cristal claro, u oscuro.", "Un menu en verre clair, ou sombre.", "Ein helles Glasmenü oder ein dunkles.", "Um menu de vidro claro, ou escuro.", "Светлое стеклянное меню или тёмное.", "明るいガラスのメニュー、または暗いメニュー。", "밝은 유리 메뉴 또는 어두운 메뉴.");
+		add("Novex's own title screen instead of Minecraft's.", "使用 Novex 自己的标题画面代替 Minecraft 的。", "La pantalla de título de Novex en lugar de la de Minecraft.", "L'écran titre de Novex au lieu de celui de Minecraft.", "Novex' eigener Titelbildschirm statt dem von Minecraft.", "A tela de título do Novex em vez da do Minecraft.", "Титульный экран Novex вместо экрана Minecraft.", "Minecraft の代わりに Novex のタイトル画面を使います。", "Minecraft 대신 Novex 타이틀 화면을 사용합니다.");
+		add("Language", "语言", "Idioma", "Langue", "Sprache", "Idioma", "Язык", "言語", "언어");
+		add("Same as game", "跟随游戏", "Igual que el juego", "Comme le jeu", "Wie im Spiel", "Igual ao jogo", "Как в игре", "ゲームと同じ", "게임과 같음");
+		add("Novex's menus and HUD. Same as game follows Minecraft's language.", "Novex 的菜单和 HUD。“跟随游戏”会使用 Minecraft 的语言。", "Los menús y el HUD de Novex. \"Igual que el juego\" sigue el idioma de Minecraft.", "Les menus et le HUD de Novex. « Comme le jeu » suit la langue de Minecraft.", "Novex' Menüs und HUD. „Wie im Spiel“ folgt der Sprache von Minecraft.", "Os menus e o HUD do Novex. \"Igual ao jogo\" segue o idioma do Minecraft.", "Меню и HUD Novex. «Как в игре» следует языку Minecraft.", "Novex のメニューと HUD。「ゲームと同じ」は Minecraft の言語に従います。", "Novex 메뉴와 HUD. '게임과 같음'은 Minecraft 언어를 따릅니다.");
+		add("Appearance", "外观", "Apariencia", "Apparence", "Aussehen", "Aparência", "Внешний вид", "外観", "모양");
+		add("Controls", "控制", "Controles", "Commandes", "Steuerung", "Controles", "Управление", "操作", "조작");
+		add("Plates behind text", "文字背景板", "Fondo tras el texto", "Fond derrière le texte", "Platten hinter Text", "Fundo atrás do texto", "Подложка под текстом", "文字の背景", "글자 뒤 배경");
+		add("Plate opacity", "背景板不透明度", "Opacidad del fondo", "Opacité du fond", "Plattendeckkraft", "Opacidade do fundo", "Непрозрачность подложки", "背景の不透明度", "배경 불투명도");
+		add("Text shadow", "文字阴影", "Sombra del texto", "Ombre du texte", "Textschatten", "Sombra do texto", "Тень текста", "文字の影", "글자 그림자");
+		add("Puts every element back in its default spot.", "把所有元素放回默认位置。", "Devuelve cada elemento a su sitio por defecto.", "Remet chaque élément à sa place par défaut.", "Setzt jedes Element an seinen Standardplatz zurück.", "Coloca cada elemento de volta no lugar padrão.", "Возвращает все элементы на места по умолчанию.", "すべての要素を既定の位置に戻します。", "모든 요소를 기본 위치로 되돌립니다.");
+		add("General", "常规", "General", "Général", "Allgemein", "Geral", "Общие", "一般", "일반");
+		add("Novex home", "Novex 主页", "Inicio Novex", "Accueil Novex", "Novex-Start", "Início Novex", "Главная Novex", "Novex ホーム", "Novex 홈");
 		add("Novex Client", "Novex 客户端", "Novex Client", "Novex Client", "Novex Client", "Novex Client", "Novex Client", "Novex クライアント", "Novex 클라이언트");
 		add("Options", "选项", "Opciones", "Options", "Optionen", "Opções", "Настройки", "設定", "설정");
 		add("Quit Game", "退出游戏", "Salir del juego", "Quitter le jeu", "Spiel beenden", "Sair do jogo", "Выйти из игры", "ゲーム終了", "게임 종료");
@@ -103,7 +146,8 @@ public final class Lang {
 		add("Novex Client shows information only: no reach, hitbox, auto-click or ESP.", "Novex Client 只显示信息：没有攻击距离、碰撞箱、自动点击或透视。", "Novex Client solo muestra información: sin alcance, hitbox, autoclic ni ESP.", "Novex Client n'affiche que des informations : pas de portée, hitbox, autoclic ni ESP.", "Novex Client zeigt nur Informationen: kein Reach, Hitbox, Autoklick oder ESP.", "O Novex Client só mostra informações: sem alcance, hitbox, autoclique ou ESP.", "Novex Client только показывает информацию: без увеличения дальности, хитбоксов, автокликера и ESP.", "Novex Client は情報を表示するだけです。リーチ、ヒットボックス、オートクリック、ESP はありません。", "Novex Client는 정보만 보여 줍니다. 리치, 히트박스, 자동 클릭, ESP는 없습니다.");
 		add("Drag to move. Drag a corner or scroll to resize. Esc to go back.", "拖动来移动。拖动角落或滚动来调整大小。按 Esc 返回。", "Arrastra para mover. Arrastra una esquina o usa la rueda para cambiar el tamaño. Esc para volver.", "Glissez pour déplacer. Glissez un coin ou faites défiler pour redimensionner. Échap pour revenir.", "Ziehen zum Verschieben. Ecke ziehen oder scrollen zum Skalieren. Esc für zurück.", "Arraste para mover. Arraste um canto ou role para redimensionar. Esc para voltar.", "Перетащите, чтобы переместить. Тяните за угол или крутите колесо, чтобы изменить размер. Esc — назад.", "ドラッグで移動。角をドラッグするかスクロールで大きさを変更。Esc で戻ります。", "드래그해서 이동하세요. 모서리를 드래그하거나 스크롤하면 크기가 바뀝니다. Esc로 돌아갑니다.");
 		// Now playing
-		add("Needs macOS", "需要 macOS", "Requiere macOS", "Nécessite macOS", "Benötigt macOS", "Requer macOS", "Нужна macOS", "macOS が必要です", "macOS 필요");
+		add("Not available on this system", "此系统不支持", "No disponible en este sistema", "Indisponible sur ce système", "Auf diesem System nicht verfügbar", "Indisponível neste sistema", "Недоступно в этой системе", "このシステムでは使えません", "이 시스템에서는 사용할 수 없음");
+		add("Install playerctl to show music", "安装 playerctl 以显示音乐", "Instala playerctl para ver la música", "Installez playerctl pour afficher la musique", "Installiere playerctl, um Musik anzuzeigen", "Instale o playerctl para mostrar músicas", "Установите playerctl, чтобы видеть музыку", "音楽を表示するには playerctl をインストール", "음악을 보려면 playerctl을 설치하세요");
 		add("Nothing playing", "没有正在播放的内容", "No se reproduce nada", "Rien en lecture", "Nichts wird abgespielt", "Nada tocando", "Ничего не играет", "再生中のものはありません", "재생 중인 항목 없음");
 		add("Start music or a video in any app.", "在任意应用中播放音乐或视频。", "Pon música o un vídeo en cualquier app.", "Lancez de la musique ou une vidéo dans n'importe quelle app.", "Starte Musik oder ein Video in einer beliebigen App.", "Toque música ou um vídeo em qualquer app.", "Включите музыку или видео в любом приложении.", "どのアプリでも音楽や動画を再生してください。", "아무 앱에서나 음악이나 동영상을 재생하세요.");
 		add("Play something in any app", "在任意应用中播放内容", "Reproduce algo en cualquier app", "Lancez quelque chose dans une app", "Spiel etwas in einer App ab", "Toque algo em qualquer app", "Включите что-нибудь в любом приложении", "どのアプリでも再生してください", "아무 앱에서나 재생하세요");
@@ -127,6 +171,10 @@ public final class Lang {
 		add("Keystrokes", "按键显示", "Teclas", "Touches", "Tastenanzeige", "Teclas", "Нажатия клавиш", "キー表示", "키 입력 표시");
 		add("Armor status", "盔甲状态", "Estado de la armadura", "État de l'armure", "Rüstungsstatus", "Status da armadura", "Состояние брони", "防具の状態", "갑옷 상태");
 		add("Potion effects", "药水效果", "Efectos de pociones", "Effets de potion", "Trankeffekte", "Efeitos de poção", "Эффекты зелий", "ポーション効果", "물약 효과");
+		add("Minimap", "小地图", "Minimapa", "Minicarte", "Minikarte", "Minimapa", "Мини-карта", "ミニマップ", "미니맵");
+		add("Keybinds", "快捷键", "Atajos", "Raccourcis", "Tastenbelegung", "Atalhos", "Клавиши", "キー割り当て", "키 설정");
+		add("Novex menu", "Novex 菜单", "Menú Novex", "Menu Novex", "Novex-Menü", "Menu Novex", "Меню Novex", "Novex メニュー", "Novex 메뉴");
+		add("Target health", "目标生命值", "Salud del objetivo", "Santé de la cible", "Zielgesundheit", "Vida do alvo", "Здоровье цели", "対象の体力", "대상 체력");
 		add("Toggle sprint", "切换疾跑", "Correr fijo", "Sprint permanent", "Dauersprint", "Corrida fixa", "Переключение бега", "ダッシュ切替", "달리기 전환");
 		add("Zoom", "缩放", "Zoom", "Zoom", "Zoom", "Zoom", "Зум", "ズーム", "확대");
 		add("Motion blur", "动态模糊", "Desenfoque de movimiento", "Flou de mouvement", "Bewegungsunschärfe", "Desfoque de movimento", "Размытие движения", "モーションブラー", "모션 블러");
@@ -162,7 +210,7 @@ public final class Lang {
 		add("Camera tilts when you take damage.", "受到伤害时镜头倾斜。", "La cámara se inclina al recibir daño.", "La caméra s'incline quand vous subissez des dégâts.", "Die Kamera neigt sich bei Schaden.", "A câmera inclina ao levar dano.", "Камера наклоняется при получении урона.", "ダメージを受けるとカメラが傾きます。", "피해를 입으면 카메라가 기울어집니다.");
 		add("Sprinting, flying and bows change your FOV.", "疾跑、飞行和拉弓会改变视场角。", "Correr, volar y los arcos cambian tu FOV.", "Sprinter, voler et les arcs changent votre champ de vision.", "Sprinten, Fliegen und Bögen ändern das Sichtfeld.", "Correr, voar e arcos mudam seu campo de visão.", "Бег, полёт и лук меняют поле зрения.", "ダッシュ、飛行、弓で視野が変わります。", "달리기, 비행, 활이 시야를 바꿉니다.");
 		add("Cleaner scoreboard sidebar.", "更简洁的计分板侧边栏。", "Barra lateral de puntuación más limpia.", "Barre latérale du tableau des scores épurée.", "Aufgeräumtere Scoreboard-Seitenleiste.", "Barra lateral do placar mais limpa.", "Аккуратная боковая панель счёта.", "すっきりしたスコアボード。", "더 깔끔한 점수판 사이드바.");
-		add("Music or videos playing on your computer, with play, pause and skip. macOS.", "电脑上正在播放的音乐或视频，可播放、暂停和跳过。仅 macOS。", "Música o vídeos que suenan en tu ordenador, con reproducir, pausar y saltar. macOS.", "Musique ou vidéos en lecture sur l'ordinateur, avec lecture, pause et piste suivante. macOS.", "Musik oder Videos auf deinem Computer, mit Abspielen, Pause und Überspringen. macOS.", "Música ou vídeos tocando no computador, com tocar, pausar e pular. macOS.", "Музыка или видео на компьютере: пуск, пауза, пропуск. macOS.", "パソコンで再生中の音楽や動画。再生・一時停止・スキップ可。macOS。", "컴퓨터에서 재생 중인 음악이나 동영상. 재생, 일시 정지, 건너뛰기. macOS.");
+		add("Music or videos playing on your computer, with play, pause and skip.", "电脑上正在播放的音乐或视频，可播放、暂停和跳过。", "Música o vídeos que suenan en tu ordenador, con reproducir, pausar y saltar.", "Musique ou vidéos en lecture sur l'ordinateur, avec lecture, pause et piste suivante.", "Musik oder Videos auf deinem Computer, mit Abspielen, Pause und Überspringen.", "Música ou vídeos tocando no computador, com tocar, pausar e pular.", "Музыка или видео на компьютере: пуск, пауза, пропуск.", "パソコンで再生中の音楽や動画。再生・一時停止・スキップ可。", "컴퓨터에서 재생 중인 음악이나 동영상. 재생, 일시 정지, 건너뛰기.");
 		add("Warns near the build height limit.", "接近建筑高度上限时提醒。", "Avisa cerca del límite de altura.", "Avertit près de la limite de hauteur.", "Warnt nahe der Bauhöhe.", "Avisa perto do limite de altura.", "Предупреждает у предела высоты.", "建築高度の上限が近いと警告します。", "건축 높이 한도에 가까우면 알려 줍니다.");
 	}
 }
