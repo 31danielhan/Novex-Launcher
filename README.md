@@ -4,6 +4,14 @@ Novex is a Minecraft launcher for Windows, macOS, and Linux. Keep worlds, mods, 
 
 **[Download Novex Launcher](https://github.com/31danielhan/Novex-Launcher/releases/latest)**
 
+## Preview
+
+[![Play the Novex showcase video](docs/previews/showcase.jpg)](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher-showcase.mp4)
+
+| Launcher Home · 1.1.2 | In-game Novex Client menu |
+| --- | --- |
+| ![Novex Launcher in dark mode with Minecraft artwork and an instance list](docs/previews/launcher.png) | ![Novex Client menu showing HUD modules and controls](docs/previews/client-gui.png) |
+
 ## Install
 
 | Your device | What to download |
