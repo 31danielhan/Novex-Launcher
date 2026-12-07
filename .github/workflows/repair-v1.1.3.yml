@@ -1,0 +1,14 @@
+name: Assemble signed v1.1.3 release assets
+on:
+  push:
+    branches: [release-repair-1.1.3]
+permissions:
+  contents: write
+jobs:
+  consolidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/repair-v1.1.3.py
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
