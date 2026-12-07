@@ -179,9 +179,8 @@ function ContentSources({ s, save }: SettingsProps) {
 }
 
 export function UpdateControls({ s }: SettingsProps) {
-  const { checkForUpdates, available, applyUpdate, updating } = useLauncher();
+  const { checkForUpdates, checkingUpdate, available, applyUpdate, updating } = useLauncher();
   const [info, setInfo] = useState<UpdateInfo | null>(null);
-  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     if (inTauri)
@@ -201,12 +200,6 @@ export function UpdateControls({ s }: SettingsProps) {
     );
   }
 
-  const check = async () => {
-    setChecking(true);
-    await checkForUpdates(true);
-    setChecking(false);
-  };
-
   const useBuiltIn = async () => {
     await api.uiReset();
     window.location.reload();
@@ -218,7 +211,7 @@ export function UpdateControls({ s }: SettingsProps) {
         label={`Novex ${info.appVersion}`}
         hint={
           !info.configured
-            ? t("This build wasn't given a GitHub repository to update from.")
+            ? t("Launcher updates are unavailable for this build.")
             : available
               ? available.kind === "app"
                 ? t("Version {version} is available.", { version: available.update.version })
@@ -229,7 +222,7 @@ export function UpdateControls({ s }: SettingsProps) {
         }
       >
         {available ? (
-          <Button variant="primary" onClick={applyUpdate} disabled={!!updating}>
+          <Button variant="primary" onClick={applyUpdate} disabled={!!updating || checkingUpdate}>
             {t(
               available.kind === "app"
                 ? "Update and restart"
@@ -237,8 +230,8 @@ export function UpdateControls({ s }: SettingsProps) {
             )}
           </Button>
         ) : (
-          <Button onClick={check} disabled={checking || !info.configured}>
-            {t(checking ? "Checking…" : "Check for updates")}
+          <Button onClick={() => void checkForUpdates(true)} disabled={checkingUpdate || !info.configured}>
+            {t(checkingUpdate ? "Checking…" : "Check for updates")}
           </Button>
         )}
       </Row>

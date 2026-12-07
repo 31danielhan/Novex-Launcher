@@ -4,14 +4,14 @@ Novex is a Minecraft launcher for Windows, macOS, and Linux. Keep worlds, mods, 
 
 **[Download Novex Launcher](https://github.com/31danielhan/Novex-Launcher/releases/latest)**
 
-## Install 1.1.2
+## Install 1.1.3
 
 | Your device | Direct download |
 | --- | --- |
-| macOS (Apple Silicon or Intel) | [Universal DMG](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_macos_universal.dmg) |
-| Windows | [x64 installer](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_windows_x64-setup.exe) · [ARM64 installer](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_windows_arm64-setup.exe) |
-| Linux x64 | [AppImage](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_linux_amd64.AppImage) · [DEB](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_linux_amd64.deb) · [RPM](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_linux_x86_64.rpm) |
-| Linux ARM64 | [AppImage](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_linux_aarch64.AppImage) · [DEB](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_linux_arm64.deb) · [RPM](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.2/Novex-Launcher_1.1.2_linux_aarch64.rpm) |
+| macOS (Apple Silicon or Intel) | [Universal DMG](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.3/Novex-Launcher_1.1.3_macos_universal.dmg) |
+| Windows | [x64 installer](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.3/Novex-Launcher_1.1.3_windows_x64-setup.exe) · [ARM64 installer](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.3/Novex-Launcher_1.1.3_windows_arm64-setup.exe) |
+| Linux x64 | [AppImage](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.3/Novex-Launcher_1.1.3_linux_amd64.AppImage) · [DEB](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.3/Novex-Launcher_1.1.3_linux_amd64.deb) · [RPM](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.3/Novex-Launcher_1.1.3_linux_x86_64.rpm) |
+| Linux ARM64 | [AppImage](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.3/Novex-Launcher_1.1.3_linux_aarch64.AppImage) · [DEB](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.3/Novex-Launcher_1.1.3_linux_arm64.deb) · [RPM](https://github.com/31danielhan/Novex-Launcher/releases/download/v1.1.3/Novex-Launcher_1.1.3_linux_aarch64.rpm) |
 
 On macOS, open the DMG and drag Novex Launcher into Applications. On Windows, most PCs use the x64 installer.
 

@@ -125,6 +125,8 @@ pub fn run() {
             bedrock::bedrock_set_config,
             bedrock::bedrock_launch,
             client::client_status,
+            client::client_options_get,
+            client::client_option_set,
             client::client_set_enabled,
             client::instance_switch_to_ornithe,
             client::client_unsupported,

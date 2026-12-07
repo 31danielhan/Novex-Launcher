@@ -2,7 +2,7 @@ import type { GameOption, OptionsPage } from "./gameOptions";
 
 /**
  * Novex Client's settings, with the same keys and defaults as Config.java in the mod. The launcher
- * writes them into each instance's config/novex-client.json before it launches.
+ * reads them from each instance and applies launcher presets only on request.
  */
 const pct = (v: number) => `${v}%`;
 const size = (id: string, label: string): GameOption => ({
@@ -29,6 +29,7 @@ const hud: OptionsPage = {
     { kind: "toggle", id: "effects", label: "Potion effects", def: true },
     { kind: "toggle", id: "keybinds", label: "Keybinds", def: true },
     { kind: "toggle", id: "minimap", label: "Minimap", def: false },
+    { kind: "toggle", id: "music", label: "Now playing", def: true },
     { kind: "toggle", id: "titleButton", label: "Title screen button", def: true },
   ],
 };
@@ -70,6 +71,21 @@ const gameplay: OptionsPage = {
   ],
 };
 
+const appearance: OptionsPage = {
+  id: "appearance",
+  title: "Appearance",
+  options: [
+    { kind: "cycle", id: "menuTheme", label: "Theme", def: "LIGHT", values: [
+      ["LIGHT", "Light"], ["DARK", "Dark"], ["LAVENDER", "Lavender"], ["FOREST", "Forest"], ["OCEAN", "Ocean"],
+    ] },
+    { kind: "toggle", id: "customHome", label: "Custom home page", def: true },
+    { kind: "cycle", id: "menuSound", label: "Menu sound", def: "Creamy", values: [
+      ["Off", "Off"], ["Thocky", "Thocky"], ["Creamy", "Creamy"], ["Clacky", "Clacky"],
+    ] },
+    { kind: "slider", id: "menuVolume", label: "Sound volume", def: 35, min: 0, max: 100, step: 1, show: pct },
+  ],
+};
+
 /** What only the 1.8.9 Forge build has. */
 const legacy: OptionsPage = {
   id: "legacy",
@@ -107,7 +123,14 @@ export const moduleOptions: Record<string, GameOption[]> = {
   effects: [size("effects", "Size")],
   keybinds: [size("keybinds", "Size")],
   minimap: [size("minimap", "Size")],
-  zoom: [{ kind: "cycle", id: "zoomFactor", label: "Zoom strength", def: 4, values: [[2, "2×"], [4, "4×"], [8, "8×"]] }],
+  zoom: [{ kind: "slider", id: "zoomFactor", label: "Zoom strength", def: 4, min: 2, max: 8, step: 1, show: (v) => `${v}×` }],
+  hitboxes: [
+    { kind: "cycle", id: "hitboxColor", label: "Outline color", def: 0xffffff, values: [
+      [0xffffff, "White"], [0x76ba7c, "Green"], [0xf0766a, "Red"],
+      [0x55d6f5, "Aqua"], [0xf5d055, "Gold"], [0xc39bf5, "Purple"],
+    ] },
+    { kind: "slider", id: "hitboxOpacity", label: "Outline opacity", def: 100, min: 0, max: 100, step: 1, show: pct },
+  ],
   motionBlur: [
     { kind: "slider", id: "motionBlurStrength", label: "Motion blur strength", def: 50, min: 0, max: 100, step: 5, show: pct },
   ],
@@ -119,4 +142,4 @@ export const moduleOptions: Record<string, GameOption[]> = {
 };
 
 export const clientPages = (is18: boolean): OptionsPage[] =>
-  is18 ? [hud, style, gameplay, legacy] : [hud, style, gameplay];
+  is18 ? [hud, style, gameplay, appearance, legacy] : [hud, style, gameplay, appearance];

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
-import { useLauncher } from "../launcher";
+import { statusOf, useLauncher } from "../launcher";
 import { useApp } from "../store";
-import { api, errorText, inTauri, type Settings } from "../lib/api";
+import { api, errorText, inTauri, type Instance, type Settings } from "../lib/api";
 import {
   allPages,
   keyBinds,
@@ -16,7 +16,8 @@ import {
 } from "../lib/gameOptions";
 import { useKeyCapture } from "../lib/useKeyCapture";
 import { clientPages, moduleOptions } from "../lib/clientOptions";
-import { Segmented, cx } from "../components/ui";
+import { Button, Segmented, cx } from "../components/ui";
+import { ClientSetup } from "../components/ClientSetup";
 import { useSettings } from "./Settings";
 
 type Options = Record<string, OptionValue>;
@@ -62,7 +63,7 @@ export function OptionTabs({ kind }: { kind: Kind }) {
           ]}
         />
       </div>
-      <Panel key={edition} kind={kind} edition={edition} />
+      <PresetPanel key={edition} kind={kind} edition={edition} />
     </>
   );
 }
@@ -71,8 +72,130 @@ export function GameSettingsScreen() {
   return <OptionTabs kind="game" />;
 }
 
-function Panel({ kind, edition }: { kind: Kind; edition: Edition }) {
-  const { s, save, setS } = useSettings();
+interface InstanceOptions {
+  values: Options;
+  locked: boolean;
+  set: SetOption;
+  preview: (id: string, value: OptionValue) => void;
+}
+
+export function InstanceClientOptions({ instance, revision, setup = false, onManageInstallations }: {
+  instance: Instance;
+  revision: number;
+  setup?: boolean;
+  onManageInstallations?: () => void;
+}) {
+  const stopped = useLauncher((s) => statusOf(s.status, instance.id).state === "idle");
+  const setError = useLauncher((s) => s.setError);
+  const [values, setValues] = useState<Options | null>();
+  const [readError, setReadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const writing = useRef(false);
+  const request = useRef(0);
+  const previous = useRef<Options>({});
+  const id = instance.id;
+
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      if (writing.current) return;
+      const current = ++request.current;
+      try {
+        const loaded = await api.clientOptions(id);
+        if (!active || current !== request.current) return;
+        previous.current = loaded ?? {};
+        setValues(loaded);
+        setReadError(null);
+      } catch (error) {
+        if (active && current === request.current) setReadError(errorText(error));
+      }
+    };
+    void refresh();
+    window.addEventListener("focus", refresh);
+    const timer = stopped ? undefined : window.setInterval(refresh, 2000);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refresh);
+      window.clearInterval(timer);
+    };
+  }, [id, revision, stopped]);
+
+  const set: SetOption = async (key, value) => {
+    if (writing.current || !stopped) return;
+    writing.current = true;
+    request.current++;
+    setSaving(true);
+    try {
+      const saved = await api.setClientOption(id, key, value);
+      previous.current = saved;
+      setValues(saved);
+    } catch (error) {
+      setValues(previous.current);
+      setError(errorText(error));
+    } finally {
+      writing.current = false;
+      setSaving(false);
+    }
+  };
+
+  const message = readError ?? t(values === undefined ? "Loading…" : values === null
+    ? "Novex Client is not installed on this instance."
+    : stopped ? "Settings saved by this instance." : "Close Minecraft to edit these settings in the launcher.");
+  const locked = !values || !stopped || saving || !!readError;
+  const preview = (key: string, value: OptionValue) => setValues((current) => current ? { ...current, [key]: value } : current);
+
+  return (
+    <>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
+        <p role="status">{message}</p>
+        {values === null && onManageInstallations && (
+          <Button onClick={onManageInstallations}>{t("Manage installations")}</Button>
+        )}
+      </div>
+      {setup ? (
+        <ClientSetup
+          instance={instance}
+          values={values ?? {}}
+          locked={locked}
+          set={set}
+          renderOption={(option) => (
+            <Card
+              key={option.id}
+              option={option}
+              value={values?.[option.id]}
+              isSet={values?.[option.id] !== undefined}
+              readOnly={locked}
+              set={set}
+              preview={preview}
+            />
+          )}
+        />
+      ) : values && <Panel
+        kind="client"
+        edition={/^1\.8(?:\.|$)/.test(instance.version) ? "1.8" : "all"}
+        instanceOptions={{
+          values,
+          locked,
+          set,
+          preview,
+        }}
+      />}
+    </>
+  );
+}
+
+function PresetPanel({ kind, edition }: { kind: Kind; edition: Edition }) {
+  const settings = useSettings();
+  return <Panel kind={kind} edition={edition} settings={settings} />;
+}
+
+function Panel({ kind, edition, settings, instanceOptions }: {
+  kind: Kind;
+  edition: Edition;
+  settings?: ReturnType<typeof useSettings>;
+  instanceOptions?: InstanceOptions;
+}) {
+  const { s, save, setS } = settings ?? {};
   const legacy = edition === "1.8";
   const game = kind === "game";
   const pages = game ? (legacy ? pages18 : allPages) : clientPages(legacy);
@@ -96,20 +219,30 @@ function Panel({ kind, edition }: { kind: Kind; edition: Edition }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
-  if (!s) return <p className="py-10 text-center text-[13px] text-muted">{t("Available in the desktop app.")}</p>;
+  if (!s && !instanceOptions) return <p className="py-10 text-center text-[13px] text-muted">{t("Available in the desktop app.")}</p>;
 
   const base = game ? "gameOptions" : "clientOptions";
   const field = legacy ? (game ? "gameOptionsLegacy" : "clientOptionsLegacy") : base;
-  const own: Options = s[field] ?? {};
-  const shared: Options = legacy ? (s[base] ?? {}) : {};
-  const write = (next: Options) => save({ ...s, [field]: next });
+  const own: Options = instanceOptions?.values ?? s?.[field] ?? {};
+  const shared: Options = legacy ? (s?.[base] ?? {}) : {};
+  const write = (next: Options) => { if (s) save?.({ ...s, [field]: next }); };
   const set: SetOption = (id, value) => {
+    if (instanceOptions) {
+      if (!instanceOptions.locked) instanceOptions.set(id, value);
+      return;
+    }
     const next = { ...own };
     if (value === null) delete next[id];
     else next[id] = value;
     write(next);
   };
-  const preview = (id: string, value: OptionValue) => setS({ ...s, [field]: { ...own, [id]: value } });
+  const preview = (id: string, value: OptionValue) => {
+    if (instanceOptions) {
+      if (!instanceOptions.locked) instanceOptions.preview(id, value);
+    } else if (s) {
+      setS?.({ ...s, [field]: { ...own, [id]: value } });
+    }
+  };
   const value = (id: string) => own[id] ?? shown18(id, shared[id]);
 
   const page = pages.find((p) => p.id === section);
@@ -149,7 +282,7 @@ function Panel({ kind, edition }: { kind: Kind; edition: Edition }) {
           spellCheck={false}
           className="nvx-search ml-auto"
         />
-        {section !== "template" && (
+        {!instanceOptions && section !== "template" && (
           <button className="nvx-ghost" onClick={resetSection}>
             {t("Reset section")}
           </button>
@@ -173,14 +306,14 @@ function Panel({ kind, edition }: { kind: Kind; edition: Edition }) {
             found.length ? (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {found.map((o) => (
-                  <Card key={o.id} option={o} value={value(o.id)} isSet={own[o.id] !== undefined} set={set} preview={preview} />
+                  <Card key={o.id} option={o} value={value(o.id)} isSet={own[o.id] !== undefined} readOnly={instanceOptions?.locked} set={set} preview={preview} />
                 ))}
               </div>
             ) : (
               <p className="nvx-note mt-0">{t("Nothing matches “{query}”.", { query })}</p>
             )
           ) : section === "template" ? (
-            <Template s={s} setS={setS} />
+            s && setS && <Template s={s} setS={setS} />
           ) : opened ? (
             <>
               <button className="nvx-ghost mb-3" onClick={() => setOpen(null)}>
@@ -189,7 +322,7 @@ function Panel({ kind, edition }: { kind: Kind; edition: Edition }) {
               <h3 className="mb-3 text-[15px] font-semibold">{t(opened.label)}</h3>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {[opened, ...optionsOf(opened)].map((o) => (
-                  <Card key={o.id} option={o} value={value(o.id)} isSet={own[o.id] !== undefined} set={set} preview={preview} />
+                  <Card key={o.id} option={o} value={value(o.id)} isSet={own[o.id] !== undefined} readOnly={instanceOptions?.locked} set={set} preview={preview} />
                 ))}
               </div>
             </>
@@ -201,6 +334,7 @@ function Panel({ kind, edition }: { kind: Kind; edition: Edition }) {
                   option={o}
                   value={value(o.id)}
                   isSet={own[o.id] !== undefined}
+                  readOnly={instanceOptions?.locked}
                   set={set}
                   preview={preview}
                   onOpen={optionsOf(o).length ? () => setOpen(o.id) : undefined}
@@ -210,7 +344,7 @@ function Panel({ kind, edition }: { kind: Kind; edition: Edition }) {
           ) : (
             <Keys binds={binds} own={own} shared={shared} set={set} />
           )}
-          {!q && section !== "template" && (
+          {!instanceOptions && !q && section !== "template" && (
             <p className="nvx-note">
               {!game
                 ? legacy
@@ -231,6 +365,7 @@ function Card({
   option: o,
   value,
   isSet,
+  readOnly,
   set,
   preview,
   onOpen,
@@ -238,6 +373,7 @@ function Card({
   option: GameOption;
   value: OptionValue | undefined;
   isSet: boolean;
+  readOnly?: boolean;
   set: SetOption;
   preview: (id: string, v: OptionValue) => void;
   /** Opens the option's own page, for client modules that have one. */
@@ -245,7 +381,7 @@ function Card({
 }) {
   const reset = (e: React.MouseEvent) => {
     e.preventDefault();
-    set(o.id, null);
+    if (!readOnly) set(o.id, null);
   };
   const name = (
     <>
@@ -267,7 +403,7 @@ function Card({
     return (
       <div className="nvx-card" onContextMenu={reset}>
         {head}
-        <button className={on ? "nvx-state nvx-enabled" : "nvx-state nvx-disabled"} onClick={() => set(o.id, !on)}>
+        <button className={on ? "nvx-state nvx-enabled" : "nvx-state nvx-disabled"} disabled={readOnly} onClick={() => set(o.id, !on)}>
           {on ? t("ENABLED") : t("DISABLED")}
         </button>
       </div>
@@ -282,6 +418,7 @@ function Card({
           <span>{t(o.show(v))}</span>
           <input
             type="range"
+            disabled={readOnly}
             min={o.min}
             max={o.max}
             step={o.step}
@@ -317,6 +454,7 @@ function Card({
       {head}
       <button
         className="nvx-state nvx-cycle"
+        disabled={readOnly}
         onClick={(e) => set(o.id, o.values[(i + (e.shiftKey ? o.values.length - 1 : 1)) % o.values.length][0])}
       >
         {t(String(o.values[i][1]))}

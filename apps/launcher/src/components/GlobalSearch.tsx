@@ -108,7 +108,7 @@ export function GlobalSearch() {
   };
 
   return (
-    <div ref={box} className="relative w-64 min-w-[8rem] shrink">
+    <div ref={box} className="relative w-28 lg:w-40">
       <Search size={15} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-muted" />
       <input
         value={query}
@@ -128,7 +128,7 @@ export function GlobalSearch() {
         placeholder={t("Search")}
         aria-label={t("Search settings, instances, mods")}
         spellCheck={false}
-        className="hairline h-10 w-full rounded-lg border bg-surface pl-9 pr-3 text-[13px] outline-none transition placeholder:text-muted focus:border-accent/60"
+        className="hairline h-9 w-full rounded-full border bg-surface pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-muted focus:border-accent/60"
       />
       {open && results.length > 0 && (
         <div className="hairline absolute right-0 top-full z-40 mt-2 max-h-96 w-96 overflow-y-auto rounded-xl border bg-surface p-1.5 shadow-2xl">

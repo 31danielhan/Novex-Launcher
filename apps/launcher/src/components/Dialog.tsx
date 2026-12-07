@@ -28,7 +28,7 @@ export function Dialog({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 grid animate-[fade_140ms_ease-out] place-items-center bg-black/40 p-6 backdrop-blur-[2px]"
+      className="launcher-dialog-overlay fixed inset-0 z-50 grid place-items-center bg-black/40 p-6 backdrop-blur-[2px]"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
@@ -36,7 +36,7 @@ export function Dialog({
         aria-modal="true"
         aria-label={title}
         className={cx(
-          "glass hairline flex max-h-full w-full animate-[pop_200ms_cubic-bezier(0.2,0.8,0.2,1)] flex-col rounded-2xl border bg-surface shadow-2xl",
+          "launcher-dialog-panel glass hairline flex max-h-full w-full flex-col rounded-2xl border bg-surface shadow-2xl",
           wide ? "max-w-3xl" : "max-w-md",
         )}
       >

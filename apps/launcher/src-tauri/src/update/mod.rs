@@ -73,15 +73,19 @@ pub struct UpdateInfo {
 pub fn update_info(app: AppHandle, state: State<'_, AppState>) -> UpdateInfo {
     UpdateInfo {
         app_version: app.package_info().version.to_string(),
-        configured: repo().is_some()
-            || std::env::var("NOVEX_UPDATE_ENDPOINT").is_ok()
-            || std::env::var("NOVEX_UI_MANIFEST_URL").is_ok(),
+        configured: !tauri::is_dev()
+            && (repo().is_some()
+                || std::env::var("NOVEX_UPDATE_ENDPOINT").is_ok()
+                || std::env::var("NOVEX_UI_MANIFEST_URL").is_ok()),
         ui_version: state.ui.version(),
     }
 }
 
 #[tauri::command]
 pub async fn app_update_check(app: AppHandle) -> Result<Option<AppUpdate>> {
+    if tauri::is_dev() {
+        return Ok(None);
+    }
     let url = app_endpoint()?
         .parse()
         .map_err(|_| msg("Invalid update URL."))?;
@@ -147,6 +151,9 @@ fn transient_app_download(error: &tauri_plugin_updater::Error) -> bool {
 /// Downloads, verifies and installs the update found by the last check, then restarts.
 #[tauri::command]
 pub async fn app_update_install(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    if tauri::is_dev() {
+        return Err(msg("Launcher updates are disabled in development builds."));
+    }
     if !state.running.lock().await.is_empty() {
         return Err(msg("Close Minecraft before updating the launcher."));
     }

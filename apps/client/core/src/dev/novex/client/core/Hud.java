@@ -40,28 +40,28 @@ public final class Hud {
 	}
 
 	public static final List<Element> ELEMENTS = new ArrayList<Element>();
-	private static final Status STATUS = new Status();
+	private static final List<Line> METRICS = new ArrayList<>();
 	private static final Effects EFFECTS = new Effects();
 	private static final java.util.Map<Element, Long> visibleSince = new java.util.IdentityHashMap<>();
 
 	static {
-		ELEMENTS.add(new Line("fps", Module.FPS, 0) {
+		METRICS.add(new Line("fps", Module.FPS, 0) {
 			String text(Game game, boolean preview) {
 				return game.fps() + " FPS";
 			}
 		});
-		ELEMENTS.add(new Line("cps", Module.CPS, 1) {
+		METRICS.add(new Line("cps", Module.CPS, 1) {
 			String text(Game game, boolean preview) {
 				return Clicks.left() + " | " + Clicks.right() + " CPS";
 			}
 		});
-		ELEMENTS.add(new Line("ping", Module.PING, 2) {
+		METRICS.add(new Line("ping", Module.PING, 2) {
 			String text(Game game, boolean preview) {
 				int ping = game.active() ? game.ping() : -1;
 				return ping >= 0 ? ping + " ms" : preview ? "24 ms" : null;
 			}
 		});
-		ELEMENTS.add(STATUS);
+		ELEMENTS.addAll(METRICS);
 		ELEMENTS.add(new Coordinates());
 		ELEMENTS.add(new Keystrokes());
 		ELEMENTS.add(new Armor());
@@ -120,11 +120,17 @@ public final class Hud {
 		}
 	}
 
-	/** Keeps the minimap clear of the status strip in narrow GUI layouts. */
-	static float statusBottom(Gfx g, Game game, boolean preview, float leftWidth) {
-		if (!STATUS.enabled() || NovexCore.config.hud.containsKey(STATUS.id)) return 8;
-		float[] status = box(STATUS, g, game, preview);
-		return leftWidth + 14 > status[0] ? status[1] + status[3] + 6 : 8;
+	/** Stack the default metrics and minimap without moving any player-positioned widget. */
+	static float metricsBottom(Gfx g, Game game, boolean preview, int preceding) {
+		Config config = NovexCore.config;
+		float y = 8;
+		for (int i = 0; i < Math.min(preceding, METRICS.size()); i++) {
+			Line metric = METRICS.get(i);
+			if (!metric.enabled() || config.hud.containsKey(metric.id)) continue;
+			int height = metric.height(g, game, preview);
+			if (height > 0) y += height * config.hudSize.getOrDefault(metric.id, 1f) + 2;
+		}
+		return y;
 	}
 
 	public static void draw(Gfx g, Game game) {
@@ -196,16 +202,7 @@ public final class Hud {
 		if (!g.symbol(glyph, x, y, false, color)) g.fill(x + 4, y + 4, x + 8, y + 8, color);
 	}
 
-	private static String liveName(Game game) {
-		return game.active() ? game.playerName() : Lang.tr("Player");
-	}
-
-	private static boolean individual(String id) {
-		Config c = NovexCore.config;
-		return c.hud.containsKey(id) || c.hudSize.getOrDefault(id, 1f) != 1f;
-	}
-
-	/** Metric with its own position or size saved by the player. */
+	/** A metric with its own position and size. */
 	private abstract static class Line extends Element {
 		private final int slot;
 
@@ -215,10 +212,6 @@ public final class Hud {
 		}
 
 		abstract String text(Game game, boolean preview);
-
-		public boolean enabled() {
-			return super.enabled() && individual(id);
-		}
 
 		int width(Gfx g, Game game, boolean preview) {
 			String t = text(game, preview);
@@ -238,56 +231,7 @@ public final class Hud {
 		}
 
 		float[] defaultSpot(Gfx g, Game game, boolean preview, float scale) {
-			return new float[] {8, 8 + slot * (g.lineHeight() + 11) * scale};
-		}
-	}
-
-	private static final class Status extends Element {
-		Status() { super("status", Module.FPS); }
-
-		private String[] labels(Gfx g, Game game, boolean preview) {
-			Config c = NovexCore.config;
-			int ping = game.active() && c.ping && !individual("ping") ? game.ping() : -1;
-			return new String[] {
-				"Novex",
-				c.fps && !individual("fps") ? game.fps() + " FPS" : null,
-				c.cps && !individual("cps") ? Clicks.left() + " / " + Clicks.right() + " CPS" : null,
-				c.ping && !individual("ping") && (ping >= 0 || preview) ? (ping < 0 ? 24 : ping) + " ms" : null,
-				ClientGui.fit(g, liveName(game), 96),
-			};
-		}
-
-		public boolean enabled() {
-			Config c = NovexCore.config;
-			return c.fps && !individual("fps") || c.cps && !individual("cps") || c.ping && !individual("ping");
-		}
-
-		int width(Gfx g, Game game, boolean preview) {
-			int w = 6;
-			for (String label : labels(g, game, preview)) if (label != null) w += 23 + g.textWidth(label);
-			return w;
-		}
-
-		int height(Gfx g, Game game, boolean preview) { return g.lineHeight() + 10; }
-
-		void draw(Gfx g, Game game, boolean preview) {
-			int h = height(g, game, preview);
-			String[] labels = labels(g, game, preview);
-			int[] icons = {Icons.LOGO, Icons.GAUGE, Icons.MOUSE_CLICK, Icons.WIFI, Icons.USER};
-			card(g, 0, 0, width(g, game, preview), h);
-			int x = 6;
-			for (int i = 0; i < labels.length; i++) {
-				String label = labels[i];
-				if (label == null) continue;
-				if (i > 0) g.fill(x - 4, 5, x - 3, h - 5, 0x40FFFFFF);
-				glyph(g, icons[i], x, (h - Icons.SMALL) / 2, i == 0 ? ACCENT : DIM);
-				label(g, label, x + 15, 5, textColor(), shadow());
-				x += 23 + g.textWidth(label);
-			}
-		}
-
-		float[] defaultSpot(Gfx g, Game game, boolean preview, float scale) {
-			return new float[] {(g.width() - width(g, game, preview) * scale) / 2, 8};
+			return new float[] {8, metricsBottom(g, game, preview, slot)};
 		}
 	}
 
@@ -412,9 +356,9 @@ public final class Hud {
 		}
 
 		float[] defaultSpot(Gfx g, Game game, boolean preview, float scale) {
-			Layout status = NovexCore.config.hud.get("status");
-			boolean centeredStatus = status == null && STATUS.enabled();
-			return new float[] {(g.width() - W * scale) / 2, centeredStatus ? g.lineHeight() + 23 : 8};
+			float x = (g.width() - W * scale) / 2;
+			float y = x < 100 ? metricsBottom(g, game, preview, METRICS.size()) : 8;
+			return new float[] {x, y};
 		}
 	}
 

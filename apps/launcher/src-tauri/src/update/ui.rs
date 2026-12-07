@@ -365,6 +365,9 @@ pub async fn ui_update_check(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<UiUpdate>> {
+    if tauri::is_dev() {
+        return Ok(None);
+    }
     check(
         &state.http,
         state.ui.version().as_deref(),

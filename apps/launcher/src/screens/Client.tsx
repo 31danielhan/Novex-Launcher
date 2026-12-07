@@ -1,11 +1,15 @@
-import { t, tNode } from "../i18n";
+import { t } from "../i18n";
 import { useCallback, useEffect, useState } from "react";
-import { Boxes, Download, Keyboard, Loader2, Plus, RefreshCw, Square, Swords, Trash2 } from "lucide-react";
-import { Badge, Button, Card, EmptyState, PageHeader } from "../components/ui";
+import { Boxes, Download, Loader2, Plus, RefreshCw, Square, Swords, Trash2 } from "lucide-react";
+import { Badge, Button, Card, EmptyState, PageHeader, Segmented } from "../components/ui";
 import { InstanceIcon } from "../components/InstanceCard";
-import { statusOf, useLauncher } from "../launcher";
+import { selectedInstance, statusOf, useLauncher } from "../launcher";
 import { api, describe, errorText, inTauri, type ClientStatus, type Instance, type LoaderKind } from "../lib/api";
-import { OptionTabs } from "./GameSettings";
+import { InstanceClientOptions, OptionTabs } from "./GameSettings";
+import { useApp } from "../store";
+import { ClientTutorial } from "../components/ClientSetup";
+
+const clientViews = ["Setup", "Client settings", "Installations"] as const;
 
 /** What installing the client adds with it, matching companions() in client.rs. With the
  * performance mods turned off, only what's needed comes along. */
@@ -21,7 +25,7 @@ export function companions(loader: LoaderKind, performanceMods: boolean | null =
   return t("Sodium and other performance mods where available");
 }
 
-function ClientRow({ inst }: { inst: Instance }) {
+function ClientRow({ inst, onChange }: { inst: Instance; onChange: () => void }) {
   const { setError, kill } = useLauncher();
   const state = useLauncher((s) => statusOf(s.status, inst.id).state);
   const [status, setStatus] = useState<ClientStatus | null>(null);
@@ -36,6 +40,7 @@ function ClientRow({ inst }: { inst: Instance }) {
     setBusy(true);
     try {
       setStatus(await fn());
+      onChange();
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -114,54 +119,75 @@ function ClientRow({ inst }: { inst: Instance }) {
 
 export function ClientScreen() {
   const { instances, openNewInstance } = useLauncher();
+  const selected = useLauncher(selectedInstance);
+  const [scope, setScope] = useState<string | null>(null);
+  const [view, setView] = useState<(typeof clientViews)[number]>("Setup");
+  const pending = useApp((state) => state.pendingSearch);
+  const [revision, setRevision] = useState(0);
+  const instance = instances.find((entry) => entry.id === scope) ?? selected;
+
+  useEffect(() => {
+    if (pending?.target === "client") setView("Client settings");
+  }, [pending]);
 
   if (!instances.length) {
     return (
-      <EmptyState
-        icon={Swords}
-        title={t("No instances yet")}
-        body={t("Novex Client runs on Fabric, Quilt, Ornithe, NeoForge and Forge instances, from 1.8.9 to 26.3.")}
-        action={
-          <Button variant="primary" icon={Plus} onClick={() => openNewInstance(true)}>
-            {t("New instance")}
-          </Button>
-        }
-      />
+      <div className="flex flex-col gap-4">
+        <EmptyState
+          icon={Swords}
+          title={t("No instances yet")}
+          body={t("Novex Client runs on Fabric, Quilt, Ornithe, NeoForge and Forge instances, from 1.8.9 to 26.3.")}
+          action={
+            <Button variant="primary" icon={Plus} onClick={() => openNewInstance(true)}>
+              {t("New instance")}
+            </Button>
+          }
+        />
+        <ClientTutorial />
+      </div>
     );
   }
 
   return (
     <>
-      <PageHeader subtitle={t("A HUD mod for your instances, on Fabric, Quilt, Ornithe, NeoForge and Forge. Information only: no reach, hitbox, auto-click or ESP.")} />
+      <PageHeader subtitle={t("Configure the in-game HUD and modules for each Minecraft instance.")} />
 
-      <Card className="mb-6 p-5">
-        <div className="mb-2 flex items-center gap-2">
-          <Boxes size={16} className="text-muted" />
-          <h2 className="display text-[17px] font-semibold">{t("Instances")}</h2>
-        </div>
-        <div className="-mx-2 flex flex-col">
-          {instances.map((i) => (
-            <ClientRow key={i.id} inst={i} />
-          ))}
-        </div>
-      </Card>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <Segmented value={view} options={clientViews.map((value) => ({ value, label: t(value) }))} onChange={setView} />
+        {view !== "Installations" && (
+          <select
+            aria-label={t("Client settings source")}
+            value={view === "Client settings" && scope === "" ? "" : instance?.id ?? ""}
+            onChange={(event) => setScope(event.target.value)}
+            className="hairline max-w-64 rounded-lg border bg-surface px-3 py-2 text-sm text-fg"
+          >
+            {instances.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+            {view === "Client settings" && <option value="">{t("Launcher presets")}</option>}
+          </select>
+        )}
+      </div>
 
-      <h2 className="display mb-3 text-[17px] font-semibold">{t("Client settings")}</h2>
-      <OptionTabs kind="client" />
-
-      <Card className="mt-6 flex items-center gap-4 p-5">
-        <Keyboard size={18} className="shrink-0 text-muted" />
-        <p className="text-[13px] text-muted">
-          {tNode(
-            "In game or on any menu, press {menu} to move and resize the HUD; its Settings button opens the modules. Hold {zoom} to zoom. The title screen has a Novex Client button too.",
-            { menu: <Kbd>{t("Right Shift")}</Kbd>, zoom: <Kbd>C</Kbd> },
-          )}
-        </p>
-      </Card>
+      {view === "Installations" ? (
+        <Card className="p-5">
+          <div className="mb-2 flex items-center gap-2">
+            <Boxes size={16} className="text-muted" />
+            <h2 className="display text-lg font-semibold">{t("Instances")}</h2>
+          </div>
+          <div className="-mx-2 flex flex-col">
+            {instances.map((entry) => (
+              <ClientRow key={entry.id} inst={entry} onChange={() => setRevision((value) => value + 1)} />
+            ))}
+          </div>
+        </Card>
+      ) : view === "Client settings" && scope === "" ? <OptionTabs kind="client" /> : instance && (
+        <InstanceClientOptions
+          key={instance.id}
+          instance={instance}
+          revision={revision}
+          setup={view === "Setup"}
+          onManageInstallations={() => setView("Installations")}
+        />
+      )}
     </>
   );
-}
-
-function Kbd({ children }: { children: string }) {
-  return <kbd className="slot rounded bg-raised px-1.5 py-0.5 font-sans text-[12px] font-medium text-fg">{children}</kbd>;
 }

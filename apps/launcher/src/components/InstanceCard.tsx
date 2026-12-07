@@ -86,13 +86,16 @@ export function PlayButton({ inst, large }: { inst: Instance; large?: boolean })
 
 export function ProgressBar({ s }: { s: Status }) {
   if (s.state !== "launching") return null;
-  const pct = s.total > 0 ? (s.done / s.total) * 100 : null;
+  const progress = s.total > 0 ? Math.max(0, Math.min(1, s.done / s.total)) : null;
   return (
     <div className="mt-3">
       <div className="slot h-1.5 overflow-hidden rounded-sm bg-fg/10">
         <div
-          className={cx("h-full bg-success transition-all", pct === null && "w-1/3 animate-pulse")}
-          style={pct === null ? undefined : { width: `${pct}%` }}
+          className={cx(
+            "h-full bg-success",
+            progress === null ? "w-1/3 motion-safe:animate-pulse" : "launcher-progress-fill w-full origin-left",
+          )}
+          style={progress === null ? undefined : { transform: `scaleX(${progress})` }}
         />
       </div>
       <p className="mt-1.5 truncate text-[12px] text-muted">{progressLabel(s)}</p>

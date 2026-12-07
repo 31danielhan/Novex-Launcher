@@ -255,58 +255,149 @@ fn status(state: &AppState, inst: &Instance) -> ClientStatus {
     }
 }
 
-/// Writes the Client tab's settings into the instance's config/novex-client.json, leaving
-/// unrelated settings alone. The 1.8 page wins before 1.9. This runs on explicit apply.
-pub fn apply(
-    paths: &Paths,
-    inst: &Instance,
-    shared: &GameOptions,
-    legacy: &GameOptions,
-) -> Result<()> {
+fn config_path(paths: &Paths, inst: &Instance) -> std::path::PathBuf {
+    instances::game_dir(paths, &inst.id)
+        .join("config")
+        .join("novex-client.json")
+}
+
+fn read_config(path: &std::path::Path) -> Result<Map<String, Value>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Map::new()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn write_config(path: &std::path::Path, cfg: &Map<String, Value>) -> Result<()> {
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    let temporary = path.with_extension("json.novex-tmp");
+    std::fs::write(&temporary, serde_json::to_vec_pretty(cfg)?)?;
+    std::fs::rename(temporary, path)?;
+    Ok(())
+}
+
+fn option_value(value: &Value) -> bool {
+    value.is_boolean() || value.is_number() || value.is_string()
+}
+
+fn shown_options(cfg: &Map<String, Value>) -> GameOptions {
+    let mut values: GameOptions = cfg
+        .iter()
+        .filter(|(_, value)| option_value(value))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    if !values.contains_key("menuTheme") && cfg.get("menuLight").and_then(Value::as_bool) == Some(false) {
+        values.insert("menuTheme".into(), Value::from("DARK"));
+    }
+    if let Some(sizes) = cfg.get("hudSize").and_then(Value::as_object) {
+        for (id, size) in sizes.iter().filter(|(_, value)| value.is_number()) {
+            values.insert(format!("hudSize.{id}"), size.clone());
+        }
+    }
+    // In-game HUD edits store their scale in the layout and override the fallback preset.
+    if let Some(layouts) = cfg.get("hud").and_then(Value::as_object) {
+        for (id, layout) in layouts {
+            if let Some(scale) = layout.get("scale").filter(|value| value.is_number()) {
+                values.insert(format!("hudSize.{id}"), scale.clone());
+            }
+        }
+    }
+    values
+}
+
+fn set_option(cfg: &mut Map<String, Value>, key: &str, value: &Value) {
+    match key.split_once('.') {
+        Some((group, id)) => {
+            if value.is_null() {
+                if let Some(values) = cfg.get_mut(group).and_then(Value::as_object_mut) {
+                    values.remove(id);
+                }
+            } else {
+                let values = cfg.entry(group).or_insert_with(|| Value::Object(Map::new()));
+                if !values.is_object() {
+                    *values = Value::Object(Map::new());
+                }
+                values[id] = value.clone();
+            }
+            if group == "hudSize" {
+                if let Some(layout) = cfg
+                    .get_mut("hud")
+                    .and_then(|hud| hud.get_mut(id))
+                    .and_then(Value::as_object_mut)
+                {
+                    if value.is_null() {
+                        layout.remove("scale");
+                    } else {
+                        layout.insert("scale".into(), value.clone());
+                    }
+                }
+            }
+        }
+        None if value.is_null() => { cfg.remove(key); }
+        None => { cfg.insert(key.into(), value.clone()); }
+    }
+}
+
+/// Applies the saved launcher presets to this instance on explicit request.
+pub fn apply(paths: &Paths, inst: &Instance, shared: &GameOptions, legacy: &GameOptions) -> Result<()> {
     if !jar_path(paths, &inst.id).exists() {
         return Ok(());
     }
     let old = game_options::version(&inst.version) < (1, 9, 0);
-    let path = instances::game_dir(paths, &inst.id)
-        .join("config")
-        .join("novex-client.json");
-    let mut cfg: Map<String, Value> = std::fs::read(&path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
+    let path = config_path(paths, inst);
+    let mut cfg = read_config(&path)?;
     let before = cfg.clone();
     let pages = [Some(shared), old.then_some(legacy)];
-    for (k, v) in pages.into_iter().flatten().flatten() {
-        // "hudSize.fps" sets fps inside the hudSize object.
-        match k.split_once('.') {
-            Some((group, key)) => {
-                let group = cfg
-                    .entry(group)
-                    .or_insert_with(|| Value::Object(Map::new()));
-                if !group.is_object() {
-                    *group = Value::Object(Map::new());
-                }
-                group[key] = v.clone();
-                if k.starts_with("hudSize.") {
-                    if let Some(layout) = cfg
-                        .get_mut("hud")
-                        .and_then(|hud| hud.get_mut(key))
-                        .and_then(Value::as_object_mut)
-                    {
-                        layout.insert("scale".into(), v.clone());
-                    }
-                }
-            }
-            None => {
-                cfg.insert(k.clone(), v.clone());
-            }
-        }
+    for (key, value) in pages.into_iter().flatten().flatten() {
+        set_option(&mut cfg, key, value);
     }
     if cfg != before {
-        std::fs::create_dir_all(path.parent().unwrap())?;
-        std::fs::write(&path, serde_json::to_vec_pretty(&Value::Object(cfg))?)?;
+        write_config(&path, &cfg)?;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn client_options_get(state: State<'_, AppState>, instance_id: String) -> Result<Option<GameOptions>> {
+    let inst = instances::load(&state.paths, &instance_id)?;
+    if !jar_path(&state.paths, &inst.id).exists() {
+        return Ok(None);
+    }
+    Ok(Some(shown_options(&read_config(&config_path(&state.paths, &inst))?)))
+}
+
+#[tauri::command]
+pub async fn client_option_set(
+    state: State<'_, AppState>,
+    instance_id: String,
+    key: String,
+    value: Value,
+) -> Result<GameOptions> {
+    let inst = instances::load(&state.paths, &instance_id)?;
+    let running = state.running.lock().await;
+    if running.contains_key(&instance_id) {
+        return Err(msg("Close this instance first."));
+    }
+    if !jar_path(&state.paths, &inst.id).exists() {
+        return Err(msg("Novex Client is not installed on this instance."));
+    }
+    let path = config_path(&state.paths, &inst);
+    let mut cfg = read_config(&path)?;
+    let valid_key = match key.split_once('.') {
+        Some(("hudSize", id)) => !id.is_empty() && !id.contains('.') && (value.is_number() || value.is_null()),
+        Some(_) => false,
+        None => !key.is_empty() && key != "hud" && key != "hudSize" && (option_value(&value) || value.is_null()),
+    };
+    if !valid_key {
+        return Err(msg("Invalid Novex Client option."));
+    }
+    let before = cfg.clone();
+    set_option(&mut cfg, &key, &value);
+    if cfg != before {
+        write_config(&path, &cfg)?;
+    }
+    Ok(shown_options(&cfg))
 }
 
 /// Companion mods already offered to an instance. Each is installed once: one the player removes
@@ -353,7 +444,7 @@ pub async fn install_companions(
             .items
             .iter()
             .find(|t| t.source == Source::Modrinth && t.project_id == project);
-        let upgrade_c2me = oneclient_12111
+        let upgrade_c2me = strict && oneclient_12111
             && project == C2ME
             && installed
                 .is_some_and(|t| t.version_id == C2ME_12111_OLD && mods.join(&t.file).is_file());
@@ -570,9 +661,7 @@ fn retire_oneconfig_bundle(paths: &Paths, inst: &Instance) -> Result<()> {
     Ok(())
 }
 
-/// Keeps an installed Novex Client current: if it's on for this instance and the launcher carries a
-/// different build for the instance's version and loader, the new one replaces it. Returns whether
-/// it replaced anything. Called before every launch, so updating the launcher updates the client.
+/// Replaces an installed client with the bundled build on explicit update.
 pub fn sync(paths: &Paths, inst: &Instance) -> Result<bool> {
     retire_oneconfig_bundle(paths, inst)?;
     let path = instances::game_dir(paths, &inst.id).join("mods").join(FILE);
@@ -710,7 +799,10 @@ pub async fn client_update(
     state: State<'_, AppState>,
     instance_id: String,
 ) -> Result<ClientStatus> {
-    ensure_stopped(&state, &instance_id).await?;
+    let running = state.running.lock().await;
+    if running.contains_key(&instance_id) {
+        return Err(msg("Close this instance first."));
+    }
     let inst = instances::load(&state.paths, &instance_id)?;
     sync(&state.paths, &inst)?;
     Ok(status(&state, &inst))
@@ -878,6 +970,37 @@ mod sync_tests {
         );
         assert!(!sync(&paths, &inst).unwrap());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn reads_saved_modules_and_effective_hud_scale() {
+        let mut config = serde_json::from_value(serde_json::json!({
+            "hitboxes": true,
+            "hitboxColor": 0x55d6f5,
+            "hitboxOpacity": 37,
+            "minimap": false,
+            "menuLight": false,
+            "hudSize": { "fps": 1.5 },
+            "hud": { "fps": { "x": 0.25, "y": 0.4, "scale": 2.35 } }
+        })).unwrap();
+        let options = shown_options(&config);
+        assert_eq!(options["hitboxes"], true);
+        assert_eq!(options["hitboxColor"], 0x55d6f5);
+        assert_eq!(options["hitboxOpacity"], 37);
+        assert_eq!(options["minimap"], false);
+        assert_eq!(options["menuTheme"], "DARK");
+        assert_eq!(options["hudSize.fps"], 2.35);
+        assert!(!options.contains_key("hud"));
+
+        set_option(&mut config, "hitboxOpacity", &Value::from(81));
+        set_option(&mut config, "hudSize.fps", &Value::from(1.85));
+        assert_eq!(shown_options(&config)["hitboxOpacity"], 81);
+        assert_eq!(shown_options(&config)["hudSize.fps"], 1.85);
+        assert_eq!(config["hud"]["fps"]["x"], 0.25);
+        assert_eq!(config["hud"]["fps"]["y"], 0.4);
+        set_option(&mut config, "hudSize.fps", &Value::Null);
+        assert!(!shown_options(&config).contains_key("hudSize.fps"));
+        assert_eq!(config["hud"]["fps"]["x"], 0.25);
     }
 
     #[test]

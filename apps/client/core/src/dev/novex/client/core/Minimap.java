@@ -30,7 +30,7 @@ final class Minimap extends Hud.Element {
 	int height(Gfx g, Game game, boolean preview) { return H; }
 
 	float[] defaultSpot(Gfx g, Game game, boolean preview, float scale) {
-		return new float[] {8, Hud.statusBottom(g, game, preview, W * scale)};
+		return new float[] {8, Hud.metricsBottom(g, game, preview, Integer.MAX_VALUE)};
 	}
 
 	@Override

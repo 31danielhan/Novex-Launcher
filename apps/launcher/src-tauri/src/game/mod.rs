@@ -422,9 +422,7 @@ async fn start(app: &AppHandle, state: &AppState, id: &str) -> Result<()> {
     };
     let plan = prepare(&state.http, &state.paths, &settings, &target, &creds, emit).await?;
 
-    // Bring Novex Client up to date with the build this launcher carries, and add any companion
-    // mods a launcher update brought in.
-    crate::client::sync(&state.paths, &inst)?;
+    // Existing Novex Client builds stay installed until the player clicks Update.
     // Ornithe gets Pylon even without the client: LWJGL 3 is what lets old versions open a window
     // natively on Apple Silicon.
     if crate::client::wants_companions(&state.paths, &inst) {

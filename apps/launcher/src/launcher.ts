@@ -76,6 +76,7 @@ interface LauncherState {
   /** Instance whose page is open on the Instances screen. */
   contentFor: string | null;
   available: Available | null;
+  checkingUpdate: boolean;
   /** Bytes downloaded while an update installs; `null` when idle. */
   updating: { downloaded: number; total: number | null } | null;
   accountsOpen: boolean;
@@ -86,7 +87,7 @@ interface LauncherState {
 
   refresh: () => Promise<void>;
   refreshAccounts: () => Promise<void>;
-  launch: (id: string) => Promise<void>;
+  launch: (id: string, options?: { showSession?: boolean }) => Promise<void>;
   kill: (id: string) => Promise<void>;
   installModpack: (source: Source, projectId: string, versionId: string | null, title: string) => Promise<boolean>;
   importModpack: () => Promise<void>;
@@ -143,6 +144,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   browseTarget: null,
   contentFor: null,
   available: null,
+  checkingUpdate: false,
   updating: null,
   accountsOpen: false,
   newInstanceOpen: false,
@@ -168,7 +170,8 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     }
   },
 
-  launch: async (id) => {
+  launch: async (id, { showSession = true } = {}) => {
+    if (statusOf(get().status, id).state !== "idle") return;
     if (!get().activeAccount) {
       set({ accountsOpen: true });
       return;
@@ -176,10 +179,9 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     set((s) => ({
       status: { ...s.status, [id]: { state: "launching", stage: "Starting", done: 0, total: 0 } },
       logs: { ...s.logs, [id]: [] },
-      // Show the instance's live page while it starts.
-      contentFor: id,
+      ...(showSession ? { contentFor: id } : {}),
     }));
-    useApp.getState().setScreen("instances");
+    if (showSession) useApp.getState().setScreen("instances");
     try {
       await api.launch(id);
       set((s) => ({ status: { ...s.status, [id]: { state: "running" } } }));
@@ -237,35 +239,41 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   },
 
   checkForUpdates: async (manual = false) => {
-    if (!navigator.onLine) {
-      if (!manual) return;
-      set({ notice: t("Waiting for an internet connection to check for updates.") });
-      await waitUntilOnline();
-      set({ notice: null });
-    }
+    if (get().checkingUpdate || get().updating || (!navigator.onLine && !manual)) return;
+    set({ checkingUpdate: true });
     try {
-      // A new app release beats an interface-only update.
+      if (!navigator.onLine) {
+        set({ notice: t("Waiting for an internet connection to check for updates.") });
+        await waitUntilOnline();
+        set({ notice: null });
+      }
+      // Full launcher releases take priority over the interface channel.
       const app = await api.checkAppUpdate();
       if (app) {
         set({ available: { kind: "app", update: app } });
         return notifyUpdate(t("Novex {version} is available.", { version: app.version }), `app/${app.version}`);
       }
-      const ui = await api.checkUiUpdate().catch((e) => {
-        // A missing interface channel is normal; only report it when asked.
-        if (manual) throw e;
-        return null;
-      });
-      set({ available: ui ? { kind: "ui", version: ui.version } : null });
+      set((state) => ({
+        available: state.available?.kind === "app" ? null : state.available,
+        alerts: state.alerts.filter((alert) => !alert.key.startsWith("app/")),
+      }));
+      const ui = await api.checkUiUpdate();
+      set((state) => ({
+        available: ui ? { kind: "ui", version: ui.version } : null,
+        alerts: state.alerts.filter((alert) => alert.key.startsWith("content/")),
+      }));
       if (ui) notifyUpdate(t("A new interface ({version}) is available.", { version: ui.version }), `ui/${ui.version}`);
       if (manual && !ui) set({ notice: t("Novex is up to date.") });
     } catch (e) {
       if (manual) set({ error: errorText(e) });
+    } finally {
+      set({ checkingUpdate: false });
     }
   },
 
   applyUpdate: async () => {
     const a = get().available;
-    if (!a || get().updating) return;
+    if (!a || get().updating || get().checkingUpdate) return;
     set({ updating: { downloaded: 0, total: null } });
     for (;;) {
       if (!navigator.onLine) {
@@ -307,7 +315,6 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   openLogs: (logsFor) => set({ logsFor }),
 }));
 
-const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 const dismissed = new Set<string>();
 
 function notifyUpdate(text: string, key: string) {
@@ -416,9 +423,4 @@ export async function initLauncher() {
   const { checkForUpdates, checkContentUpdates } = useLauncher.getState();
   void checkForUpdates();
   void checkContentUpdates();
-  // For a launcher left open: this only notifies, so it never restarts mid-use.
-  setInterval(() => {
-    void checkForUpdates();
-    void checkContentUpdates();
-  }, UPDATE_CHECK_MS);
 }

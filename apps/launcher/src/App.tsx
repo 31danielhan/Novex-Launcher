@@ -1,7 +1,9 @@
 import { t } from "./i18n";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpCircle, CheckCircle2, Loader2, Plus, UserRound, X } from "lucide-react";
-import { Sidebar } from "./components/Sidebar";
+import { ArrowUpCircle, CheckCircle2, Loader2, UserRound, X } from "lucide-react";
+import logo from "./assets/logo.svg";
+import { LauncherNavigation } from "./components/LauncherNavigation";
+import { QuickActions } from "./components/QuickActions";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { AccountsDialog, Avatar } from "./components/AccountsDialog";
 import { NewInstanceDialog } from "./components/NewInstanceDialog";
@@ -46,39 +48,38 @@ const screens: Record<Screen, () => JSX.Element> = {
   updates: UpdatesScreen,
 };
 
-function TopBar({ title }: { title: string }) {
-  const { accounts, activeAccount, openAccounts, openNewInstance } = useLauncher();
+function TopBar() {
+  const { accounts, activeAccount, openAccounts } = useLauncher();
   const active = accounts.find((a) => a.uuid === activeAccount);
   const name = active?.name;
 
   return (
-    <header data-tauri-drag-region className="flex items-center gap-3 border-b border-line/10 px-6 py-3">
-      <h1 data-tauri-drag-region className="flex-1 select-none whitespace-nowrap text-lg font-semibold">
-        {title}
-      </h1>
-      <UpdateButton />
-      <GlobalSearch />
-      <button
-        onClick={() => openNewInstance(true)}
-        className="flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-4 text-[13px] font-semibold text-accent-fg transition hover:brightness-110"
-      >
-        <Plus size={15} />
-        {t("New instance")}
-      </button>
-      <button
-        onClick={() => openAccounts(true)}
-        aria-label={name ?? t("Sign in")}
-        title={name ?? t("Sign in")}
-        className="hairline grid h-10 w-10 shrink-0 place-items-center rounded-lg border bg-surface text-muted transition hover:text-fg"
-      >
-        {active ? <Avatar key={active.uuid} account={active} size={24} /> : <UserRound size={17} />}
-      </button>
+    <header data-tauri-drag-region className="launcher-header relative z-30 flex shrink-0 items-center gap-3 px-6 py-3">
+      <div data-tauri-drag-region className="flex shrink-0 items-center gap-2">
+        <img src={logo} alt="" draggable={false} className="pointer-events-none size-6" />
+        <span className="pointer-events-none text-base font-semibold">Novex</span>
+      </div>
+      <LauncherNavigation />
+      <div data-tauri-drag-region className="min-w-0 flex-1 self-stretch" />
+      <div className="flex shrink-0 items-center gap-2">
+        <UpdateButton />
+        <GlobalSearch />
+        <button
+          type="button"
+          onClick={() => openAccounts(true)}
+          aria-label={name ?? t("Sign in")}
+          title={name ?? t("Sign in")}
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-surface/70 text-muted transition-colors hover:bg-surface hover:text-fg"
+        >
+          {active ? <Avatar key={active.uuid} account={active} size={22} /> : <UserRound size={17} />}
+        </button>
+      </div>
     </header>
   );
 }
 
 function UpdateButton() {
-  const { available, updating, applyUpdate } = useLauncher();
+  const { available, updating, checkingUpdate, applyUpdate } = useLauncher();
   if (!available) return null;
   const label =
     available.kind === "app"
@@ -89,16 +90,19 @@ function UpdateButton() {
   return (
     <button
       onClick={applyUpdate}
-      disabled={!!updating}
+      disabled={!!updating || checkingUpdate}
       title={
         available.kind === "app"
           ? t("Downloads the update, then restarts Novex")
           : t("Downloads the new interface and reloads it")
       }
-      className="flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-success/30 bg-success/10 px-4 text-[13px] font-medium text-success transition hover:bg-success/15 disabled:cursor-wait"
+      aria-label={updating ? t("Updating") : label}
+      className="flex h-9 min-w-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-success/10 px-2.5 text-xs font-medium text-success transition-colors hover:bg-success/15 disabled:cursor-wait"
     >
       {updating ? <Loader2 size={15} className="animate-spin" /> : <ArrowUpCircle size={15} />}
-      {updating ? `${t("Updating")}${pct !== null ? ` ${pct}%` : "…"}` : label}
+      <span className="hidden xl:inline">
+        {updating ? `${t("Updating")}${pct !== null ? ` ${pct}%` : "…"}` : label}
+      </span>
     </button>
   );
 }
@@ -240,19 +244,20 @@ export default function App() {
   }, []);
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full flex-col">
       <div className="backdrop" aria-hidden />
-      <div key={`side-${language}`} className="flex">
-        <Sidebar />
-      </div>
-      <main key={`main-${language}`} className="flex min-w-0 flex-1 flex-col">
-        <TopBar title={t(titles[screen])} />
-        <div className="flex-1 overflow-y-auto">
-          <div key={screen} className="mx-auto max-w-6xl px-6 py-6">
+      <TopBar key={language} />
+      <div className="flex min-h-0 flex-1">
+        {ready && <QuickActions />}
+        <main key={language} className="min-w-0 flex-1 overflow-y-auto">
+          <div key={screen} className="mx-auto max-w-6xl px-6 pb-8 pt-4">
+            {screen !== "home" && (
+              <h1 className="mb-5 text-2xl font-semibold tracking-tight">{t(titles[screen])}</h1>
+            )}
             {ready ? <Current /> : <p role="status" className="text-sm text-muted">{t("Loading…")}</p>}
           </div>
-        </div>
-      </main>
+        </main>
+      </div>
       <StatusBar />
       <AccountsDialog />
       <NewInstanceDialog />

@@ -18,6 +18,7 @@ import {
 import { useLauncher } from "../launcher";
 import { Dialog, inputClass } from "../components/Dialog";
 import { ProjectIcon } from "../components/InstancePage";
+import { LiquidTabs } from "../components/LiquidTabs";
 import { Badge, Button, EmptyState, PageHeader, Segmented, cx } from "../components/ui";
 
 const kinds: { value: ContentKind; label: string }[] = [
@@ -423,18 +424,20 @@ export function BrowseScreen() {
       </div>
 
       <div className="mb-5 flex flex-wrap items-center gap-2">
-        {kinds.map((k) => (
-          <button
-            key={k.value}
-            onClick={() => setKind(k.value)}
-            className={cx(
-              "h-8 rounded-full px-3.5 text-[12px] font-medium transition",
-              k.value === kind ? "bg-accent text-accent-fg" : "hairline border bg-surface text-muted hover:text-fg",
-            )}
-          >
-            {t(k.label)}
-          </button>
-        ))}
+        <LiquidTabs value={kind} className="browse-liquid-tabs flex flex-wrap items-center gap-2">
+          {kinds.map((k) => (
+            <button
+              key={k.value}
+              type="button"
+              onClick={() => setKind(k.value)}
+              aria-pressed={k.value === kind}
+              data-selected={k.value === kind}
+              className="browse-liquid-tab hairline h-8 rounded-full border px-3.5 text-[12px] font-medium"
+            >
+              {t(k.label)}
+            </button>
+          ))}
+        </LiquidTabs>
         <div className="flex-1" />
         {forInstance && target && (
           <button

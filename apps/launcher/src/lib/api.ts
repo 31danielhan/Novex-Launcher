@@ -317,6 +317,9 @@ export const api = {
   bedrockSetConfig: (config: BedrockConfig) => call<BedrockStatus>("bedrock_set_config", { config }),
   bedrockLaunch: () => call<string>("bedrock_launch"),
   clientStatus: (instanceId: string) => call<ClientStatus>("client_status", { instanceId }),
+  clientOptions: (instanceId: string) => call<GameOptions | null>("client_options_get", { instanceId }),
+  setClientOption: (instanceId: string, key: string, value: GameOptions[string] | null) =>
+    call<GameOptions>("client_option_set", { instanceId, key, value }),
   clientSetEnabled: (instanceId: string, enabled: boolean) =>
     call<ClientStatus>("client_set_enabled", { instanceId, enabled }),
   clientUpdate: (instanceId: string) => call<ClientStatus>("client_update", { instanceId }),
