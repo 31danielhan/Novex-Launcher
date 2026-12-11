@@ -5,6 +5,8 @@ import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, errorText, inTauri, type Account, type AppUpdate, type Instance, type Source } from "./lib/api";
 
+import { flushSettings, instanceSettingsKey, launcherSettingsKey } from "./lib/settingsWrites";
+
 export type Status =
   | { state: "idle" }
   | { state: "launching"; stage: string; done: number; total: number }
@@ -183,6 +185,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     }));
     if (showSession) useApp.getState().setScreen("instances");
     try {
+      await flushSettings(launcherSettingsKey, instanceSettingsKey(id));
       await api.launch(id);
       set((s) => ({ status: { ...s.status, [id]: { state: "running" } } }));
       get().refresh();

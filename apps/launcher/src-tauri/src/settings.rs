@@ -19,11 +19,11 @@ pub struct Settings {
     pub auto_update: bool,
     /// CurseForge API key from console.curseforge.com.
     pub curseforge_api_key: Option<String>,
-    /// Game settings written into every instance before it launches.
+    /// Game settings presets applied to an instance on request.
     pub game_options: GameOptions,
     /// The 1.8 page of Game settings: wins over `game_options` on versions before 1.9.
     pub game_options_legacy: GameOptions,
-    /// Novex Client settings written into every instance that has it, before it launches.
+    /// Novex Client settings presets applied to an installed client on request.
     pub client_options: GameOptions,
     /// The 1.8 page of the client settings: wins over `client_options` on versions before 1.9.
     pub client_options_legacy: GameOptions,
@@ -60,10 +60,10 @@ impl Settings {
 
     pub(crate) fn save(&self, paths: &Paths) -> Result<()> {
         std::fs::create_dir_all(&paths.root)?;
-        std::fs::write(
-            paths.root.join("settings.json"),
-            serde_json::to_vec_pretty(self)?,
-        )?;
+        let file = paths.root.join("settings.json");
+        let temporary = file.with_extension("json.novex-tmp");
+        std::fs::write(&temporary, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(temporary, file)?;
         Ok(())
     }
 }
@@ -82,8 +82,9 @@ pub async fn settings_set(state: State<'_, AppState>, settings: Settings) -> Res
         .curseforge_api_key
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty());
-    crate::content::curseforge::set_saved_key(s.curseforge_api_key.clone());
+    let mut current = state.settings.lock().await;
     s.save(&state.paths)?;
-    *state.settings.lock().await = s.clone();
+    crate::content::curseforge::set_saved_key(s.curseforge_api_key.clone());
+    *current = s.clone();
     Ok(s)
 }

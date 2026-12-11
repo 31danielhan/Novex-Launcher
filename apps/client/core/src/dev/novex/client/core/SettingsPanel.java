@@ -73,9 +73,10 @@ final class SettingsPanel {
 	}
 
 	/** A page in the sidebar: all modules, one category, or the client's own settings. */
-	private enum Page { ALL, HUD, VISUAL, GAMEPLAY, SETTINGS, SOUNDS }
+	private enum Page { ALL, HUD, VISUAL, GAMEPLAY, SETUP, SETTINGS, SOUNDS }
 
 	private final ClientGui owner;
+	private long previewStarted;
 	private Page page = Page.ALL;
 	/** The module whose page is open, over the grid; null shows the grid. */
 	private Module open;
@@ -144,7 +145,7 @@ final class SettingsPanel {
 		header(g, mx, my, dt);
 		g.pop();
 
-		body(g, mx, my, dt);
+		body(g, game, mx, my, dt);
 		String region = "";
 		for (Hit hit : hits) {
 			if (hot(mx, my, hit.x, hit.y, hit.w, hit.h)) {
@@ -189,6 +190,7 @@ final class SettingsPanel {
 		y = nav(g, Page.GAMEPLAY, Module.Category.GAMEPLAY.label, Icons.SWORDS, y, mx, my, dt);
 		y += 6;
 		y = sectionLabel(g, "Client", y);
+		y = nav(g, Page.SETUP, "Setup", Icons.SETTINGS, y, mx, my, dt);
 		y = nav(g, Page.SETTINGS, "Settings", Icons.SETTINGS, y, mx, my, dt);
 		y = nav(g, Page.SOUNDS, "Sounds", Icons.MUSIC, y, mx, my, dt);
 		navButton(g, "Edit HUD", Icons.PANEL_RIGHT, y, mx, my, dt, new Runnable() {
@@ -213,6 +215,7 @@ final class SettingsPanel {
 					pageDir = open != null ? -1 : 0;
 				}
 				page = p;
+				previewStarted = 0;
 				open = null;
 				scrollTarget = 0;
 			}
@@ -272,7 +275,7 @@ final class SettingsPanel {
 		// Reset: back to defaults for what this page shows. Faint until there's something to reset.
 		String reset = Lang.tr("Reset");
 		int rw = g.textWidth(reset) + 18, rx = sx - 6 - rw;
-		final boolean can = (page != Page.SETTINGS && page != Page.SOUNDS) || open != null;
+		final boolean can = (page != Page.SETTINGS && page != Page.SOUNDS && (page != Page.SETUP || !search.isEmpty())) || open != null;
 		float f = fade("reset", can && hot(mx, my, rx, sy, rw, sh), dt);
 		pill(g, rx, sy, rw, sh, f);
 		g.text(reset, rx + 9, sy + 5, can ? mix(th.muted, th.text, f) : alpha(th.muted, 0.5f), false);
@@ -293,6 +296,7 @@ final class SettingsPanel {
 				return Module.Category.VISUAL.title();
 			case GAMEPLAY:
 				return Module.Category.GAMEPLAY.title();
+			case SETUP: return Lang.tr("Setup");
 			case SOUNDS: return Lang.tr("Sounds");
 			case SETTINGS:
 				return Lang.tr("Settings");
@@ -406,7 +410,7 @@ final class SettingsPanel {
 		return list;
 	}
 
-	private void body(Gfx g, int mx, int my, float dt) {
+	private void body(Gfx g, Game game, int mx, int my, float dt) {
 		int bottom = H - PAD;
 		float max = Math.max(0, contentH - (bottom - top));
 		scrollTarget = Math.max(0, Math.min(max, scrollTarget));
@@ -424,7 +428,13 @@ final class SettingsPanel {
 		int bmy = my + Math.round(scroll);
 		rowY = top + 4;
 		int w = W - X - 14;
-		if (open != null) modulePage(g, open, w, bmx, bmy, dt);
+		if (open != null) {
+			modulePage(g, open, w, bmx, bmy, dt);
+			if (open == Module.MOTION_BLUR || open == Module.CAMERA_STABILIZE || open == Module.HITBOXES) {
+				cameraPreview(g, game, w, bmx, bmy, dt);
+			}
+		}
+		else if (page == Page.SETUP && search.isEmpty()) setupPage(g, game, w, bmx, bmy, dt);
 		else if (page == Page.SETTINGS && search.isEmpty()) clientSettings(g, w, bmx, bmy, dt);
 		else if (page == Page.SOUNDS && search.isEmpty()) soundSettings(g, w, bmx, bmy, dt);
 		else {
@@ -447,6 +457,93 @@ final class SettingsPanel {
 		}
 		g.pop();
 		g.noClip();
+	}
+
+	boolean previewsHud() {
+		return page == Page.SETUP && open == null && search.isEmpty();
+	}
+
+	private void setupPage(Gfx g, Game game, int w, int mx, int my, float dt) {
+		cameraPreview(g, game, w, mx, my, dt);
+
+		List<Module> effects = new ArrayList<>();
+		for (Module module : NovexCore.modules) {
+			if (module == Module.MOTION_BLUR || module == Module.CAMERA_STABILIZE || module == Module.HITBOXES) {
+				effects.add(module);
+			}
+		}
+		heading(g, Lang.tr("Effects"), rowY);
+		rowY += 17;
+		grid(g, effects, w, mx, my, dt);
+
+		heading(g, Lang.tr("HUD"), rowY);
+		rowY += 16;
+		previewButton(g, "Edit HUD", X, rowY, w, mx, my, dt, owner::editHud);
+		rowY += 33;
+
+		heading(g, Lang.tr("How to use Novex Client"), rowY);
+		rowY += 18;
+		tutorialLine(g, "Press Right Shift to open the HUD editor.", w);
+		tutorialLine(g, "Drag widgets to move them. Scroll or drag a corner to resize.", w);
+		tutorialLine(g, "Open Settings for modules. Hold C to zoom when Zoom is enabled.", w);
+	}
+
+	private void tutorialLine(Gfx g, String text, int w) {
+		g.text(ClientGui.fit(g, Lang.tr(text), w - 12), X + 6, rowY, th.muted, false);
+		rowY += g.lineHeight() + 6;
+	}
+
+	private void cameraPreview(Gfx g, Game game, int w, int mx, int my, float dt) {
+		heading(g, Lang.tr("Effects preview"), rowY);
+		rowY += 17;
+		int y = rowY, h = 59, cx = X + w / 2;
+		Config cfg = NovexCore.config;
+		float elapsed = previewStarted == 0 ? 0 : (System.nanoTime() - previewStarted) / 1e9f;
+		boolean moving = previewStarted != 0 && elapsed < 4;
+		if (!moving) previewStarted = 0;
+
+		Shapes.round(g, X, y, X + w, y + h, 6, 0xFF283D50);
+		g.fill(X + 4, y + 38, X + w - 4, y + h - 4, 0xFF264738);
+		float sway = cfg.cameraStabilize ? 1 - cfg.cameraStabilizeStrength / 100f : 1;
+		int entityY = y + 34 + (moving ? Math.round((float) Math.sin(elapsed * 11) * 7 * sway) : 0);
+		int entityX = cx + (moving ? Math.round((float) Math.sin(elapsed * 4) * Math.min(35, w / 6)) : 0);
+		if (moving && cfg.motionBlur && cfg.motionBlurStrength > 0) {
+			for (int i = 3; i > 0; i--) {
+				int previousX = cx + Math.round((float) Math.sin(Math.max(0, elapsed - i * 0.055f) * 4) * Math.min(35, w / 6));
+				sampleEntity(g, previousX, entityY, alpha(0xFF8DB7B0, cfg.motionBlurStrength / (350f + i * 125)));
+			}
+		}
+		sampleEntity(g, entityX, entityY, 0xFFB3D9CB);
+		if (cfg.hitboxes) {
+			Shapes.outline(g, entityX - 8, entityY - 23, entityX + 8, entityY + 15, 0, 1, NovexCore.hitboxArgb());
+		}
+		g.fill(cx - 4, y + 29, cx + 5, y + 30, 0xCCFFFFFF);
+		g.fill(cx, y + 25, cx + 1, y + 34, 0xCCFFFFFF);
+
+		rowY += h + 6;
+		int bw = game.active() ? (w - 6) / 2 : w;
+		previewButton(g, moving ? "Stop camera demo" : "Play camera demo", X, rowY, bw, mx, my, dt,
+				() -> previewStarted = moving ? 0 : System.nanoTime());
+		if (game.active()) {
+			previewButton(g, "Preview in world", X + bw + 6, rowY, w - bw - 6, mx, my, dt, owner::requestClose);
+		}
+		rowY += 28;
+		tutorialLine(g, game.active() ? "Try moving in the world. Right Shift reopens the HUD editor."
+				: "Join a world to try the actual camera effects.", w);
+		rowY += 5;
+	}
+
+	private void previewButton(Gfx g, String label, int x, int y, int w, int mx, int my, float dt, Runnable action) {
+		pill(g, x, y, w, 23, fade(label, hot(mx, my, x, y, w, 23), dt));
+		ClientGui.centered(g, ClientGui.fit(g, Lang.tr(label), w - 12), x + w / 2, y + 7, th.text, false);
+		hit(x, y, w, 23, action);
+	}
+
+	private static void sampleEntity(Gfx g, int x, int y, int color) {
+		g.fill(x - 5, y - 20, x + 5, y - 10, color);
+		g.fill(x - 7, y - 9, x + 7, y + 5, color);
+		g.fill(x - 6, y + 6, x - 1, y + 13, color);
+		g.fill(x + 1, y + 6, x + 6, y + 13, color);
 	}
 
 	/** A hit area inside the scrolling body: moved by the scroll, and only where it shows. */

@@ -24,22 +24,9 @@ const order: Language[] = languages.map((l) => l.value);
  */
 const rows: string[][] = [
   // Novex Client tab
-  ["Setup", "设置向导"],
+  ["Open Settings from the in-game HUD editor, then choose Setup for previews and a tutorial.", "在游戏内 HUD 编辑器中打开设置，然后选择设置向导查看预览和教程。"],
   ["Installations", "安装管理"],
-  ["In-game preview", "游戏内预览"],
-  ["Preview camera movement", "预览镜头移动"],
-  ["Stop camera demo", "停止镜头演示"],
-  ["Illustrated preview of the selected HUD and effects", "所选 HUD 和特效的示意预览"],
-  ["Illustrated preview. Your world, HUD positions and camera effects may look different in game.", "示意预览。实际游戏中的世界、HUD 位置和镜头效果可能有所不同。"],
-  ["How to use Novex Client", "如何使用 Novex Client"],
-  ["Open the HUD editor", "打开 HUD 编辑器"],
-  ["Arrange your widgets", "调整组件布局"],
-  ["Configure modules", "配置模块"],
   ["Manage installations", "管理安装"],
-  ["Configure the in-game HUD and modules for each Minecraft instance.", "为每个 Minecraft 实例配置游戏内 HUD 和模块。"],
-  ["Press {key} in Minecraft. You can also use the Novex Client button on the title screen.", "在 Minecraft 中按 {key}。也可以使用标题界面上的 Novex Client 按钮。"],
-  ["Drag a widget to move it. Drag a corner or scroll over it to resize it.", "拖动组件可移动它。拖动角落或在组件上滚动可调整大小。"],
-  ["Open Settings in the HUD editor to adjust modules. Press Esc to return to the game.", "在 HUD 编辑器中打开设置即可调整模块。按 Esc 返回游戏。"],
   ["Outline opacity", "轮廓不透明度"],
   ["Outline color", "轮廓颜色"],
   ["Novex Client is not installed on this instance.", "此实例未安装 Novex Client。"],

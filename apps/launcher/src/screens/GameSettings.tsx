@@ -15,9 +15,9 @@ import {
   type OptionValue,
 } from "../lib/gameOptions";
 import { useKeyCapture } from "../lib/useKeyCapture";
+import { flushSettings, instanceSettingsKey, launcherSettingsKey, writeSettings } from "../lib/settingsWrites";
 import { clientPages, moduleOptions } from "../lib/clientOptions";
 import { Button, Segmented, cx } from "../components/ui";
-import { ClientSetup } from "../components/ClientSetup";
 import { useSettings } from "./Settings";
 
 type Options = Record<string, OptionValue>;
@@ -76,31 +76,30 @@ interface InstanceOptions {
   values: Options;
   locked: boolean;
   set: SetOption;
-  preview: (id: string, value: OptionValue) => void;
 }
 
-export function InstanceClientOptions({ instance, revision, setup = false, onManageInstallations }: {
+export function InstanceClientOptions({ instance, revision, onManageInstallations }: {
   instance: Instance;
   revision: number;
-  setup?: boolean;
   onManageInstallations?: () => void;
 }) {
   const stopped = useLauncher((s) => statusOf(s.status, instance.id).state === "idle");
   const setError = useLauncher((s) => s.setError);
   const [values, setValues] = useState<Options | null>();
   const [readError, setReadError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const writing = useRef(false);
+  const pending = useRef(0);
   const request = useRef(0);
   const previous = useRef<Options>({});
   const id = instance.id;
+  const settingsKey = instanceSettingsKey(id);
 
   useEffect(() => {
     let active = true;
     const refresh = async () => {
-      if (writing.current) return;
+      if (pending.current) return;
       const current = ++request.current;
       try {
+        await flushSettings(settingsKey).catch(() => {});
         const loaded = await api.clientOptions(id);
         if (!active || current !== request.current) return;
         previous.current = loaded ?? {};
@@ -118,31 +117,35 @@ export function InstanceClientOptions({ instance, revision, setup = false, onMan
       window.removeEventListener("focus", refresh);
       window.clearInterval(timer);
     };
-  }, [id, revision, stopped]);
+  }, [id, revision, settingsKey, stopped]);
 
   const set: SetOption = async (key, value) => {
-    if (writing.current || !stopped) return;
-    writing.current = true;
-    request.current++;
-    setSaving(true);
+    if (!stopped) return;
+    const current = ++request.current;
+    pending.current++;
+    setValues((options) => {
+      if (!options) return options;
+      const next = { ...options };
+      if (value === null) delete next[key];
+      else next[key] = value;
+      return next;
+    });
     try {
-      const saved = await api.setClientOption(id, key, value);
+      const saved = await writeSettings(settingsKey, () => api.setClientOption(id, key, value));
       previous.current = saved;
-      setValues(saved);
+      if (current === request.current) setValues(saved);
     } catch (error) {
-      setValues(previous.current);
+      if (current === request.current) setValues(previous.current);
       setError(errorText(error));
     } finally {
-      writing.current = false;
-      setSaving(false);
+      pending.current--;
     }
   };
 
   const message = readError ?? t(values === undefined ? "Loading…" : values === null
     ? "Novex Client is not installed on this instance."
     : stopped ? "Settings saved by this instance." : "Close Minecraft to edit these settings in the launcher.");
-  const locked = !values || !stopped || saving || !!readError;
-  const preview = (key: string, value: OptionValue) => setValues((current) => current ? { ...current, [key]: value } : current);
+  const locked = !values || !stopped || !!readError;
 
   return (
     <>
@@ -152,32 +155,13 @@ export function InstanceClientOptions({ instance, revision, setup = false, onMan
           <Button onClick={onManageInstallations}>{t("Manage installations")}</Button>
         )}
       </div>
-      {setup ? (
-        <ClientSetup
-          instance={instance}
-          values={values ?? {}}
-          locked={locked}
-          set={set}
-          renderOption={(option) => (
-            <Card
-              key={option.id}
-              option={option}
-              value={values?.[option.id]}
-              isSet={values?.[option.id] !== undefined}
-              readOnly={locked}
-              set={set}
-              preview={preview}
-            />
-          )}
-        />
-      ) : values && <Panel
+      {values && <Panel
         kind="client"
         edition={/^1\.8(?:\.|$)/.test(instance.version) ? "1.8" : "all"}
         instanceOptions={{
           values,
           locked,
           set,
-          preview,
         }}
       />}
     </>
@@ -235,13 +219,6 @@ function Panel({ kind, edition, settings, instanceOptions }: {
     if (value === null) delete next[id];
     else next[id] = value;
     write(next);
-  };
-  const preview = (id: string, value: OptionValue) => {
-    if (instanceOptions) {
-      if (!instanceOptions.locked) instanceOptions.preview(id, value);
-    } else if (s) {
-      setS?.({ ...s, [field]: { ...own, [id]: value } });
-    }
   };
   const value = (id: string) => own[id] ?? shown18(id, shared[id]);
 
@@ -306,7 +283,7 @@ function Panel({ kind, edition, settings, instanceOptions }: {
             found.length ? (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {found.map((o) => (
-                  <Card key={o.id} option={o} value={value(o.id)} isSet={own[o.id] !== undefined} readOnly={instanceOptions?.locked} set={set} preview={preview} />
+                  <Card key={o.id} option={o} value={value(o.id)} isSet={own[o.id] !== undefined} readOnly={instanceOptions?.locked} set={set} />
                 ))}
               </div>
             ) : (
@@ -322,7 +299,7 @@ function Panel({ kind, edition, settings, instanceOptions }: {
               <h3 className="mb-3 text-[15px] font-semibold">{t(opened.label)}</h3>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {[opened, ...optionsOf(opened)].map((o) => (
-                  <Card key={o.id} option={o} value={value(o.id)} isSet={own[o.id] !== undefined} readOnly={instanceOptions?.locked} set={set} preview={preview} />
+                  <Card key={o.id} option={o} value={value(o.id)} isSet={own[o.id] !== undefined} readOnly={instanceOptions?.locked} set={set} />
                 ))}
               </div>
             </>
@@ -336,7 +313,7 @@ function Panel({ kind, edition, settings, instanceOptions }: {
                   isSet={own[o.id] !== undefined}
                   readOnly={instanceOptions?.locked}
                   set={set}
-                  preview={preview}
+
                   onOpen={optionsOf(o).length ? () => setOpen(o.id) : undefined}
                 />
               ))}
@@ -367,7 +344,6 @@ function Card({
   isSet,
   readOnly,
   set,
-  preview,
   onOpen,
 }: {
   option: GameOption;
@@ -375,7 +351,6 @@ function Card({
   isSet: boolean;
   readOnly?: boolean;
   set: SetOption;
-  preview: (id: string, v: OptionValue) => void;
   /** Opens the option's own page, for client modules that have one. */
   onOpen?: () => void;
 }) {
@@ -425,9 +400,7 @@ function Card({
             value={v}
             aria-label={t(o.label)}
             style={{ "--at": `${((v - o.min) / (o.max - o.min)) * 100}%` } as React.CSSProperties}
-            onChange={(e) => preview(o.id, Number(e.target.value))}
-            onPointerUp={(e) => set(o.id, Number((e.target as HTMLInputElement).value))}
-            onKeyUp={(e) => set(o.id, Number((e.target as HTMLInputElement).value))}
+            onChange={(e) => set(o.id, Number(e.target.value))}
           />
         </div>
       </div>
@@ -526,7 +499,7 @@ function Template({ s, setS }: { s: Settings; setS: (s: Settings) => void }) {
   const use = async () => {
     if (!inst || !inTauri) return;
     try {
-      setS(await api.setTemplate(inst.id, config));
+      setS(await writeSettings(launcherSettingsKey, () => api.setTemplate(inst.id, config)));
       setNotice(t("Saved {name}'s settings as a template.", { name: inst.name }));
     } catch (e) {
       setError(errorText(e));
@@ -541,7 +514,7 @@ function Template({ s, setS }: { s: Settings; setS: (s: Settings) => void }) {
         )}
       </p>
       {tpl && (
-        <button className="nvx-key" onClick={async () => setS(await api.clearTemplate())}>
+        <button className="nvx-key" onClick={async () => setS(await writeSettings(launcherSettingsKey, api.clearTemplate))}>
           {t("Stop using {name}", { name: tpl.name })}
         </button>
       )}

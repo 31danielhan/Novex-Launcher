@@ -1,5 +1,6 @@
 import { t } from "../i18n";
-import { useEffect, useState, type ReactNode } from "react";
+import { flushSettings, launcherSettingsKey, writeSettings } from "../lib/settingsWrites";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { palettes, useApp, type ThemePref } from "../store";
 import { languages, type LanguagePref } from "../i18n";
 import { useLauncher } from "../launcher";
@@ -44,33 +45,51 @@ function Row({
   );
 }
 
-/** Global settings, loaded once and shared by every section so saves don't overwrite each other. */
+/** Read the global settings after pending edits, and ignore stale save responses. */
 export function useSettings() {
   const setError = useLauncher((s) => s.setError);
   const [s, setS] = useState<Settings | null>(null);
+  const saved = useRef<Settings | null>(null);
+  const revision = useRef(0);
 
   useEffect(() => {
-    if (inTauri)
-      api
-        .settings()
-        .then(setS)
-        .catch((e) => setError(errorText(e)));
+    if (!inTauri) return;
+    let active = true;
+    void flushSettings(launcherSettingsKey)
+      .catch(() => {})
+      .then(() => api.settings())
+      .then((settings) => {
+        if (!active) return;
+        saved.current = settings;
+        setS(settings);
+      })
+      .catch((error) => setError(errorText(error)));
+    return () => { active = false; };
   }, [setError]);
 
   const save = async (next: Settings) => {
+    const current = ++revision.current;
     setS(next);
     try {
-      setS(await api.saveSettings(next));
+      const result = await writeSettings(launcherSettingsKey, () => api.saveSettings(next));
+      saved.current = result;
+      if (current === revision.current) setS(result);
     } catch (e) {
+      if (current === revision.current) setS(saved.current);
       setError(errorText(e));
     }
   };
-  return { s, setS, save };
+  const accept = (settings: Settings) => {
+    revision.current++;
+    saved.current = settings;
+    setS(settings);
+  };
+  return { s, setS: accept, save };
 }
 
 type SettingsProps = ReturnType<typeof useSettings>;
 
-function JavaSettings({ s, setS, save }: SettingsProps) {
+function JavaSettings({ s, save }: SettingsProps) {
   if (!s) {
     return (
       <Card>
@@ -95,11 +114,7 @@ function JavaSettings({ s, setS, save }: SettingsProps) {
             max={16384}
             step={512}
             value={s.maxMemoryMb}
-            onChange={(e) =>
-              setS({ ...s, maxMemoryMb: Number(e.target.value) })
-            }
-            onPointerUp={() => save(s)}
-            onKeyUp={() => save(s)}
+            onChange={(e) => void save({ ...s, maxMemoryMb: Number(e.target.value) })}
             className="w-40 accent-[rgb(var(--accent))]"
             aria-label={t("Maximum memory")}
           />

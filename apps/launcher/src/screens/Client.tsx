@@ -7,9 +7,8 @@ import { selectedInstance, statusOf, useLauncher } from "../launcher";
 import { api, describe, errorText, inTauri, type ClientStatus, type Instance, type LoaderKind } from "../lib/api";
 import { InstanceClientOptions, OptionTabs } from "./GameSettings";
 import { useApp } from "../store";
-import { ClientTutorial } from "../components/ClientSetup";
 
-const clientViews = ["Setup", "Client settings", "Installations"] as const;
+const clientViews = ["Client settings", "Installations"] as const;
 
 /** What installing the client adds with it, matching companions() in client.rs. With the
  * performance mods turned off, only what's needed comes along. */
@@ -121,7 +120,7 @@ export function ClientScreen() {
   const { instances, openNewInstance } = useLauncher();
   const selected = useLauncher(selectedInstance);
   const [scope, setScope] = useState<string | null>(null);
-  const [view, setView] = useState<(typeof clientViews)[number]>("Setup");
+  const [view, setView] = useState<(typeof clientViews)[number]>("Client settings");
   const pending = useApp((state) => state.pendingSearch);
   const [revision, setRevision] = useState(0);
   const instance = instances.find((entry) => entry.id === scope) ?? selected;
@@ -143,14 +142,13 @@ export function ClientScreen() {
             </Button>
           }
         />
-        <ClientTutorial />
       </div>
     );
   }
 
   return (
     <>
-      <PageHeader subtitle={t("Configure the in-game HUD and modules for each Minecraft instance.")} />
+      <PageHeader subtitle={t("Open Settings from the in-game HUD editor, then choose Setup for previews and a tutorial.")} />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Segmented value={view} options={clientViews.map((value) => ({ value, label: t(value) }))} onChange={setView} />
@@ -184,7 +182,6 @@ export function ClientScreen() {
           key={instance.id}
           instance={instance}
           revision={revision}
-          setup={view === "Setup"}
           onManageInstallations={() => setView("Installations")}
         />
       )}
