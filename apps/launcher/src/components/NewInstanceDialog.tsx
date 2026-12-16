@@ -1,8 +1,10 @@
 import { t } from "../i18n";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, ChevronLeft, Loader2, Search } from "lucide-react";
-import { api, errorText, loaderLabels, type LoaderKind, type VersionEntry } from "../lib/api";
+import { api, errorText, loaderLabels, type Instance, type LoaderKind, type VersionEntry } from "../lib/api";
 import { useLauncher } from "../launcher";
+import { flushSettings, instanceSettingsKey, launcherSettingsKey } from "../lib/settingsWrites";
+import { useApp } from "../store";
 import { Dialog, Field, inputClass } from "./Dialog";
 import { LoaderVersionSelect } from "./LoaderVersionSelect";
 import { Button, Toggle, cx } from "./ui";
@@ -32,7 +34,9 @@ const loaderAbout: Record<LoaderKind, string> = {
 };
 
 export function NewInstanceDialog() {
-  const { newInstanceOpen, openNewInstance, refresh } = useLauncher();
+  const { newInstanceOpen, copySetupFrom, openNewInstance, instances, refresh, select, openContent, setNotice, setError: setLauncherError } = useLauncher();
+  const [sourceId, setSourceId] = useState("");
+  const source = instances.find((inst) => inst.id === sourceId);
   const [versions, setVersions] = useState<VersionEntry[] | null>(null);
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
@@ -42,6 +46,8 @@ export function NewInstanceDialog() {
   const [loader, setLoader] = useState<LoaderKind>("vanilla");
   const [loaderVersion, setLoaderVersion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [versionError, setVersionError] = useState<string | null>(null);
+  const [versionAttempt, setVersionAttempt] = useState(0);
   const [busy, setBusy] = useState<false | "creating" | "client">(false);
   const [performanceMods, setPerformanceMods] = useState(true);
   const [client, setClient] = useState(true);
@@ -51,19 +57,39 @@ export function NewInstanceDialog() {
   useEffect(() => {
     if (!newInstanceOpen) return;
     setStep(0);
+    setSourceId(copySetupFrom ?? "");
+    setSelected(null);
     setName("");
     setQuery("");
+    setSnapshots(false);
+    setLoader("vanilla");
+    setLoaderVersion(null);
     setPerformanceMods(true);
     setClient(true);
     setError(null);
-    api
-      .versions()
+    const initial = useLauncher.getState().instances.find((inst) => inst.id === copySetupFrom);
+    if (initial) {
+      setSelected(initial.version);
+      setLoader(initial.loader);
+      setLoaderVersion(initial.loaderVersion ?? null);
+    }
+  }, [newInstanceOpen, copySetupFrom]);
+
+  useEffect(() => {
+    if (!newInstanceOpen) return;
+    let active = true;
+    setVersions(null);
+    setVersionError(null);
+    api.versions()
       .then((v) => {
+        if (!active) return;
         setVersions(v);
-        setSelected((s) => s ?? v.find((x) => x.type === "release")?.id ?? null);
+        setSelected((current) => current ?? v.find((x) => x.type === "release")?.id ?? null);
       })
-      .catch((e) => setError(errorText(e)));
-  }, [newInstanceOpen]);
+      .catch((e) => { if (active) setVersionError(errorText(e)); });
+    return () => { active = false; };
+  }, [newInstanceOpen, versionAttempt]);
+
 
   const shown = useMemo(
     () =>
@@ -74,11 +100,12 @@ export function NewInstanceDialog() {
   );
 
   // On old versions, Fabric means Ornithe: Fabric Loader for those versions, with the fast stack.
-  const fabricOnOrnithe = loader === "fabric" && !!selected && isPreFabric(selected);
+  const fabricOnOrnithe = loader === "fabric" && !!selected && isPreFabric(selected)
+    && !(source?.loader === "fabric" && source.version === selected);
   const kind: LoaderKind = fabricOnOrnithe ? "ornithe" : loader;
 
   useEffect(() => {
-    if (!selected || kind === "vanilla") return;
+    if (!selected || kind === "vanilla" || source) return;
     let alive = true;
     setClientBlocked(undefined);
     api
@@ -88,60 +115,102 @@ export function NewInstanceDialog() {
     return () => {
       alive = false;
     };
-  }, [selected, kind]);
+  }, [selected, kind, source]);
 
   const withClient = kind !== "vanilla" && client && clientBlocked === null;
   const canCreate = loader === "vanilla" || !!loaderVersion;
 
   const create = async () => {
-    if (!selected) return;
+    const version = selected;
+    if (!version || busy) return;
     setBusy("creating");
     setError(null);
-    let made = false;
     try {
-      const fallback =
-        kind === "vanilla" ? `Minecraft ${selected}` : `${loaderLabels[loader]} ${selected}`;
+      const loaderKind = kind;
+      const unmodded = loaderKind === "vanilla";
+      const fallback = unmodded ? `Minecraft ${version}` : `${loaderLabels[loader]} ${version}`;
+      if (source) {
+        await flushSettings(launcherSettingsKey, instanceSettingsKey(source.id));
+        const result = await api.copyInstanceSetup(source.id, name.trim() || t("{name} (copy)", { name: source.name }), version, kind, unmodded ? null : loaderVersion);
+        await refresh();
+        select(result.instance.id);
+        openContent(result.instance.id);
+        openNewInstance(false);
+        useApp.getState().setScreen("instances");
+        const details = [
+          t("Setup copied to {name}.", { name: result.instance.name }),
+          result.disabledMods ? t("{count} mods were copied disabled because compatibility could not be confirmed.", { count: result.disabledMods }) : "",
+          result.clientUnavailable ? t("Novex Client settings were copied, but the client is unavailable for this version and loader.") : "",
+        ];
+        setNotice(details.filter(Boolean).join(" "));
+        return;
+      }
       const inst = await api.createInstance(
         name.trim() || fallback,
-        selected,
-        kind,
-        kind === "vanilla" ? null : loaderVersion,
-        kind === "vanilla" ? null : performanceMods,
+        version,
+        loaderKind,
+        unmodded ? null : loaderVersion,
+        unmodded ? null : performanceMods,
       );
-      made = true;
-      // Turning the client on downloads it and the mods it needs, so it can take a moment.
       if (withClient) {
         setBusy("client");
-        await api.clientSetEnabled(inst.id, true);
+        try {
+          await api.clientSetEnabled(inst.id, true);
+        } catch (e) {
+          setLauncherError(t("Minecraft was set up, but Novex Client could not be installed. {error}", { error: errorText(e) }));
+        }
       }
       await refresh();
+      select(inst.id);
       openNewInstance(false);
     } catch (e) {
-      // The instance exists even if the client couldn't be set up; it can be turned on later.
-      if (made) await refresh();
       setError(errorText(e));
     } finally {
       setBusy(false);
     }
   };
 
+  const close = () => { if (!busy) openNewInstance(false); };
+  const retryVersions = () => setVersionAttempt((attempt) => attempt + 1);
+  if (!newInstanceOpen) return null;
+
   const steps = [t("Version"), t("Loader"), t("Extras"), t("Finish")];
   // Vanilla has nothing to add, so it skips the extras page.
-  const skipExtras = kind === "vanilla";
+  const skipExtras = kind === "vanilla" || !!source;
   const next = (s: number) => (s === 1 && skipExtras ? 3 : s + 1);
   const back = (s: number) => (s === 3 && skipExtras ? 1 : s - 1);
   const canNext =
     step === 0 ? !!selected : step === 1 ? loader === "vanilla" || !!loaderVersion : true;
-  const fallbackName = selected
+  const fallbackName = source ? t("{name} (copy)", { name: source.name }) : selected
     ? kind === "vanilla"
       ? `Minecraft ${selected}`
       : `${loaderLabels[loader]} ${selected}`
     : t("My instance");
 
+  const chooseSource = (id: string) => {
+    setSourceId(id);
+    const picked = instances.find((inst) => inst.id === id);
+    if (picked) {
+      setSelected(picked.version);
+      setLoader(picked.loader);
+      setLoaderVersion(picked.loaderVersion ?? null);
+    }
+  };
+
+  const chooseVersion = (version: string) => {
+    if (version !== selected) setLoaderVersion(source?.version === version && source.loader === loader ? source.loaderVersion ?? null : null);
+    setSelected(version);
+  };
+
+  const chooseLoader = (nextLoader: Instance["loader"]) => {
+    if (nextLoader !== loader) setLoaderVersion(source?.version === selected && source.loader === nextLoader ? source.loaderVersion ?? null : null);
+    setLoader(nextLoader);
+  };
+
   return (
     <Dialog
       open={newInstanceOpen}
-      onClose={() => openNewInstance(false)}
+      onClose={close}
       title={t("New instance")}
       wide
       footer={
@@ -164,7 +233,7 @@ export function NewInstanceDialog() {
                 {t("Next")}
               </Button>
             ) : (
-              <Button variant="primary" onClick={create} disabled={!selected || !!busy || !canCreate}>
+              <Button variant="primary" onClick={() => create()} disabled={!selected || !!busy || !canCreate}>
                 {busy === "client" ? t("Setting up Novex Client…") : busy ? t("Creating…") : t("Create")}
               </Button>
             )}
@@ -209,6 +278,19 @@ export function NewInstanceDialog() {
       <div key={step} className="min-h-[340px] animate-[fade_160ms_ease-out] space-y-4">
         {step === 0 && (
           <>
+            {!!instances.length && (
+              <Field label={t("Copy setup from")}>
+                <select className={inputClass} value={sourceId} onChange={(e) => chooseSource(e.target.value)}>
+                  <option value="">{t("Start fresh")}</option>
+                  {instances.map((inst) => <option key={inst.id} value={inst.id}>{inst.name} · {inst.version}</option>)}
+                </select>
+              </Field>
+            )}
+            {source && (
+              <p className="text-[13px] text-muted">
+                {t("Copies mods, packs, game settings and Novex Client settings. Worlds stay with the original instance.")}
+              </p>
+            )}
             <div className="flex items-center justify-between gap-3">
               <div className="hairline flex h-9 flex-1 items-center gap-2 rounded-full border bg-raised px-4 focus-within:border-fg/20">
                 <Search size={14} className="text-muted" />
@@ -226,12 +308,20 @@ export function NewInstanceDialog() {
               </label>
             </div>
             <div className="hairline h-72 overflow-y-auto rounded-lg border p-1">
-              {!versions && !error && (
+              {!versions && !versionError && (
                 <p className="flex h-full items-center justify-center gap-2 text-[13px] text-muted">
                   <Loader2 size={14} className="animate-spin" /> {t("Loading versions…")}
                 </p>
               )}
-              {versions && shown.length === 0 && (
+              {source && !shown.some((v) => v.id === source.version) && (
+                <button type="button" onClick={() => chooseVersion(source.version)} className={cx(
+                  "flex w-full items-center justify-between rounded px-3 py-1.5 text-left text-[13px]",
+                  selected === source.version ? "bg-accent text-accent-fg" : "hover:bg-fg/5",
+                )}>
+                  {source.version} <span>{t("Source version")}</span>
+                </button>
+              )}
+              {versions && !source && shown.length === 0 && (
                 <p className="flex h-full items-center justify-center text-[13px] text-muted">
                   {t("No versions match.")}
                 </p>
@@ -239,9 +329,9 @@ export function NewInstanceDialog() {
               {shown.map((v) => (
                 <button
                   key={v.id}
-                  onClick={() => setSelected(v.id)}
+                  onClick={() => chooseVersion(v.id)}
                   onDoubleClick={() => {
-                    setSelected(v.id);
+                    chooseVersion(v.id);
                     setStep(1);
                   }}
                   className={cx(
@@ -266,7 +356,7 @@ export function NewInstanceDialog() {
                 <button
                   key={k}
                   type="button"
-                  onClick={() => setLoader(k)}
+                  onClick={() => chooseLoader(k)}
                   className={cx(
                     "hairline rounded-xl border p-3 text-left transition",
                     loader === k ? "border-accent bg-accent/10 ring-1 ring-accent" : "hover:bg-fg/5",
@@ -281,7 +371,7 @@ export function NewInstanceDialog() {
               ))}
             </div>
             {loader === "forge" && isOld(selected) && (
-              <button type="button" className="block text-left text-[12px] text-muted hover:text-fg" onClick={() => setLoader("ornithe")}>
+              <button type="button" className="block text-left text-[12px] text-muted hover:text-fg" onClick={() => chooseLoader("ornithe")}>
                 {t("Ornithe runs old versions natively on Java 25, so they're much faster than on Forge, especially on Apple Silicon.")}
               </button>
             )}
@@ -299,7 +389,7 @@ export function NewInstanceDialog() {
           </>
         )}
 
-        {step === 2 && (
+        {step === 2 && !skipExtras && (
           <div className="space-y-2">
             <Option
               title={t("Performance mods")}
@@ -336,7 +426,13 @@ export function NewInstanceDialog() {
                 className={inputClass}
               />
             </Field>
+            {source && (source.version !== selected || source.loader !== kind) && (
+              <p className="text-[13px] text-muted">
+                {t("Novex will try to download compatible versions of tracked mods. Other mods are copied disabled.")}
+              </p>
+            )}
             <div className="hairline divide-y divide-fg/5 rounded-xl border">
+              {source && <Summary label={t("Copy setup from")} value={source.name} onEdit={busy ? undefined : () => setStep(0)} />}
               <Summary label={t("Version")} value={selected ?? "—"} onEdit={busy ? undefined : () => setStep(0)} />
               <Summary
                 label={t("Loader")}
@@ -360,7 +456,13 @@ export function NewInstanceDialog() {
             </div>
           </>
         )}
-        {error && <p className="text-[13px] text-danger">{error}</p>}
+        {versionError && (
+          <div className="flex flex-wrap items-center gap-2">
+            <p role="status" className="text-[13px] text-danger">{t("Couldn't load Minecraft versions. Check your connection and try again.")}</p>
+            <Button variant="ghost" onClick={retryVersions}>{t("Retry")}</Button>
+          </div>
+        )}
+        {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
       </div>
     </Dialog>
   );

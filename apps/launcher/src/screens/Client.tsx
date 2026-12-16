@@ -148,7 +148,7 @@ export function ClientScreen() {
 
   return (
     <>
-      <PageHeader subtitle={t("Open Settings from the in-game HUD editor, then choose Setup for previews and a tutorial.")} />
+      <PageHeader subtitle={t("In a world, press Right Shift and choose Settings → Setup to configure your HUD and effects.")} />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Segmented value={view} options={clientViews.map((value) => ({ value, label: t(value) }))} onChange={setView} />

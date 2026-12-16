@@ -282,6 +282,10 @@ export const api = {
     loaderVersion: string | null,
     performanceMods: boolean | null = null,
   ) => call<Instance>("instance_create", { name, version, loader, loaderVersion, performanceMods }),
+  copyInstanceSetup: (sourceId: string, name: string, version: string, loader: LoaderKind, loaderVersion: string | null) =>
+    call<{ instance: Instance; disabledMods: number; clientUnavailable: boolean }>(
+      "instance_copy_setup", { sourceId, name, version, loader, loaderVersion },
+    ),
   updateInstance: (id: string, patch: InstancePatch) =>
     call<Instance>("instance_update", { id, patch }),
   cloneInstance: (id: string) => call<Instance>("instance_clone", { id }),
@@ -345,6 +349,8 @@ export const api = {
     call<void>("content_remove", { instanceId, kind, file }),
   installModpack: (source: Source, projectId: string, versionId: string | null, title: string) =>
     call<ModpackInstalled>("modpack_install", { source, projectId, versionId, title }),
+  inspectContentFile: (path: string) => call<ContentKind>("content_inspect_file", { path }),
+  importContentFile: (instanceId: string, path: string) => call<void>("content_import_file", { instanceId, path }),
   importModpack: (path: string) => call<ModpackInstalled>("modpack_import", { path }),
 
   updateInfo: () => call<UpdateInfo>("update_info"),

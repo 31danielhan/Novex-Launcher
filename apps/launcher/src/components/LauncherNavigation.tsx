@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpCircle, Blocks, Boxes, Compass, Ellipsis, Gamepad2, House, Settings, Shirt, Swords, type LucideIcon } from "lucide-react";
+import { ArrowUpCircle, Blocks, BookOpen, Boxes, Compass, Ellipsis, Gamepad2, House, Settings, Shirt, Swords, type LucideIcon } from "lucide-react";
 import { t } from "../i18n";
 import { statusOf, useLauncher } from "../launcher";
 import { useApp, type Screen } from "../store";
@@ -7,8 +7,12 @@ import { LiquidTabs } from "./LiquidTabs";
 
 const tabs: { id: Screen; label: string; icon: LucideIcon }[] = [
   { id: "home", label: "Home", icon: House },
-  { id: "instances", label: "Instances", icon: Boxes },
+  { id: "instances", label: "Your games", icon: Boxes },
   { id: "browse", label: "Browse", icon: Compass },
+];
+
+const morePages: typeof tabs = [
+  { id: "guide", label: "Beginner's guide", icon: BookOpen },
   { id: "skins", label: "Skins", icon: Shirt },
   { id: "client", label: "Novex Client", icon: Swords },
   { id: "bedrock", label: "Bedrock", icon: Blocks },
@@ -30,11 +34,7 @@ export function LauncherNavigation() {
   const menu = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const active = instances.filter((inst) => statusOf(status, inst.id).state !== "idle");
-  const hasSessions = active.length > 0;
-
-  useEffect(() => {
-    if (!hasSessions) setExpanded(false);
-  }, [hasSessions]);
+  const moreSelected = morePages.some(({ id }) => id === screen);
 
   useEffect(() => {
     if (!expanded) return;
@@ -81,31 +81,44 @@ export function LauncherNavigation() {
                 className={tabStyle}
               >
                 <Icon size={16} className="shrink-0" aria-hidden />
-                {selected && <span>{name}</span>}
+                <span className={selected ? undefined : "hidden min-[880px]:inline"}>{name}</span>
               </button>
             );
           })}
         </LiquidTabs>
       </div>
-      {hasSessions && <div ref={menu} data-pointer-motion={animateMenu} className="launcher-more relative shrink-0">
+      <div ref={menu} data-pointer-motion={animateMenu} className="launcher-more relative shrink-0">
         <button
           ref={toggle}
           type="button"
-          aria-label={t("Active sessions")}
-          title={t("Active sessions")}
+          aria-label={t("More")}
           aria-expanded={expanded}
           aria-controls="launcher-more-pages"
           onClick={(event) => {
             setAnimateMenu(event.detail > 0);
             setExpanded(!expanded);
           }}
-          data-selected={expanded}
+          data-selected={expanded || moreSelected}
           className={tabStyle}
         >
           <Ellipsis size={16} className="shrink-0" aria-hidden />
+          <span className="hidden sm:inline">{t("More")}</span>
         </button>
-        <div id="launcher-more-pages" aria-hidden={!expanded} className="launcher-more-panel hairline absolute right-0 top-full z-40 mt-2 max-h-[70vh] w-max min-w-40 max-w-64 overflow-y-auto rounded-xl border bg-surface p-1 shadow-xl">
-          <p className="px-3 py-1 text-xs font-medium text-muted">{t("Active sessions")}</p>
+        <div id="launcher-more-pages" aria-hidden={!expanded} className="launcher-more-panel glass-overlay hairline absolute left-0 top-full z-40 mt-2 max-h-[70vh] w-max min-w-40 max-w-64 overflow-y-auto rounded-xl border bg-surface p-1 shadow-xl">
+          {morePages.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              tabIndex={expanded ? undefined : -1}
+              aria-current={screen === id ? "page" : undefined}
+              onClick={() => navigate(id)}
+              className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-fg/5 ${screen === id ? "bg-accent/10" : ""}`}
+            >
+              <Icon size={16} className="shrink-0 text-muted" aria-hidden />
+              {t(label)}
+            </button>
+          ))}
+          {active.length > 0 && <p className="mt-1 border-t border-line/10 px-3 pb-1 pt-2 text-xs font-medium text-muted">{t("Active sessions")}</p>}
           {active.map((inst) => (
             <button
               key={inst.id}
@@ -121,7 +134,7 @@ export function LauncherNavigation() {
             </button>
           ))}
         </div>
-      </div>}
+      </div>
     </nav>
   );
 }

@@ -1,24 +1,28 @@
 import { WhatsNew } from "./Updates";
 import { t } from "../i18n";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  Activity,
-  Boxes,
   Check,
-  Clock3,
+  ArrowRight,
+  BookOpen,
   Copy,
+  ChevronDown,
+  Loader2,
+  Play,
+  FolderInput,
   FolderOpen,
+  LogIn,
   Maximize2,
   Plus,
   Settings2,
-  type LucideIcon,
 } from "lucide-react";
 import { useApp } from "../store";
 import { selectedInstance, statusOf, useLauncher } from "../launcher";
 import { api, describe, errorText, timeAgo, type Instance, type InstanceFolder } from "../lib/api";
-import { Badge, Button, Card, cx } from "../components/ui";
-import { InstanceIcon, ProgressBar } from "../components/InstanceCard";
-import { VersionArt } from "../components/VersionArt";
+import { gamePhase, phaseLabel } from "../lib/phase";
+import { Badge, Button, Card } from "../components/ui";
+import { InstanceIcon, PlayButton, ProgressBar } from "../components/InstanceCard";
+import { LaunchRecovery } from "../components/LaunchRecovery";
 import { lineClass } from "../components/LogsDialog";
 
 export function playTime(secs: number) {
@@ -54,24 +58,59 @@ export function FolderButton({
   );
 }
 
+// Patch releases and numbered prereleases share the same Home banner.
+const homeArtwork = import.meta.glob<string>("../assets/home-artwork/*.jpg", {
+  eager: true,
+  import: "default",
+});
+
 function SelectedInstance({ inst }: { inst: Instance }) {
   const status = useLauncher((state) => statusOf(state.status, inst.id));
+  const failure = useLauncher((state) => state.launchFailures[inst.id]);
+  const activeAccount = useLauncher((state) => state.activeAccount);
+  const phase = useLauncher((state) => gamePhase(status, state.logs[inst.id]));
   const openContent = useLauncher((state) => state.openContent);
   const setScreen = useApp((state) => state.setScreen);
 
+  const family = inst.version.split(/[.-]/, 2).join(".");
+  const artwork = homeArtwork[`../assets/home-artwork/${family}.jpg`];
+
+  const firstLaunch = !inst.lastPlayed && status.state === "idle" && !failure;
+  const showStatus = !!phase || !!failure || !activeAccount;
+
   return (
-    <Card className="overflow-hidden">
-      <VersionArt version={inst.version} className="h-44" />
-      <div className="p-5">
-        <div className="flex items-center gap-3">
+    <section
+      aria-label={t("Selected instance")}
+      className="home-feature"
+      data-version-family={family}
+      style={artwork ? { "--home-artwork": `url("${artwork}")` } as CSSProperties : undefined}
+    >
+      <div className="home-feature-content">
+        <div className="flex min-w-0 items-center gap-3">
           <InstanceIcon inst={inst} />
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-xl font-semibold" title={inst.name}>{inst.name}</h2>
-            <p className="truncate text-sm text-muted">{describe(inst)}</p>
+          <div className="min-w-0">
+            <p className="text-xs text-muted">{inst.loader === "vanilla" ? t("Java Edition") : describe(inst)}</p>
+            <h2 className="break-words font-display text-3xl font-semibold leading-tight sm:text-5xl">{inst.name}</h2>
           </div>
+        </div>
+        {showStatus && status.state !== "launching" && (
+          <p role="status" className="mt-3 text-sm text-muted">
+            {t(phase ? phaseLabel[phase] : failure ? "Needs attention" : "Account needed")}
+          </p>
+        )}
+        {!showStatus && inst.lastPlayed && (
+          <p className="mt-3 text-sm text-muted">{t("Last played {time}", { time: timeAgo(inst.lastPlayed) })}</p>
+        )}
+        {firstLaunch && (
+          <p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">
+            {t("Once Minecraft opens, choose Singleplayer to start your first world.")}
+          </p>
+        )}
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <PlayButton inst={inst} showSession={false} />
           <Button
+            variant="ghost"
             icon={Settings2}
-            className="shrink-0"
             onClick={() => {
               openContent(inst.id);
               setScreen("instances");
@@ -80,85 +119,44 @@ function SelectedInstance({ inst }: { inst: Instance }) {
             {t("Manage")}
           </Button>
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
-          <span role="status" className="flex items-center gap-2">
-            <span aria-hidden className={cx("size-2 rounded-full", status.state === "idle" ? "bg-muted/50" : status.state === "running" ? "bg-success" : "bg-accent")} />
-            {t(status.state === "running" ? "Running" : status.state === "launching" ? "Launching" : "Ready to play")}
-          </span>
-          {inst.lastPlayed ? <span>{t("Last played {time}", { time: timeAgo(inst.lastPlayed) })}</span> : null}
-        </div>
         <ProgressBar s={status} />
+        <LaunchRecovery key={inst.id} inst={inst} />
       </div>
-    </Card>
+    </section>
   );
 }
 
-function DashboardStat({ label, value, icon: Icon, highlighted }: {
-  label: string;
-  value: string;
-  icon: LucideIcon;
-  highlighted?: boolean;
-}) {
-  return (
-    <div className={cx("rounded-xl border border-line/10 px-4 py-3", highlighted ? "bg-accent/10" : "bg-surface/60")}>
-      <div className="flex items-center gap-2 text-sm font-medium text-muted">
-        <Icon size={16} className={highlighted ? "text-accent" : undefined} aria-hidden />
-        <span>{label}</span>
-      </div>
-      <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight">{value}</div>
-    </div>
-  );
-}
+function GameList({ current }: { current: Instance }) {
+  const instances = useLauncher((state) => state.instances);
+  const select = useLauncher((state) => state.select);
+  const openNewInstance = useLauncher((state) => state.openNewInstance);
 
-function InstanceList({ current }: { current: Instance }) {
-  const { instances, status, select, openContent } = useLauncher();
-  const setScreen = useApp((state) => state.setScreen);
   return (
-    <section aria-labelledby="home-instances" className="min-w-0">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 id="home-instances" className="text-sm font-semibold">{t("Instances")}</h2>
-        <button
-          type="button"
-          className="rounded-md text-xs font-medium text-accent hover:underline"
-          onClick={() => {
-            openContent(null);
-            setScreen("instances");
-          }}
-        >
-          {t("View all")}
-        </button>
+    <section aria-label={t("Your games")} className="home-library">
+      <div className="home-library-games">
+        {instances.map((inst) => (
+          <button
+            type="button"
+            key={inst.id}
+            aria-pressed={inst.id === current.id}
+            aria-label={inst.name}
+            title={inst.name}
+            onClick={() => select(inst.id)}
+            className="home-game"
+          >
+            <InstanceIcon inst={inst} size={34} />
+          </button>
+        ))}
       </div>
-      <Card className="divide-y divide-line/10">
-        {instances.map((inst) => {
-          const selected = inst.id === current.id;
-          const state = statusOf(status, inst.id).state;
-          return (
-            <button
-              key={inst.id}
-              aria-pressed={selected}
-              onClick={() => select(inst.id)}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                useLauncher.getState().openDelete(inst.id);
-              }}
-              className={cx(
-                "dashboard-instance-row relative flex w-full items-center gap-3 py-2 pl-4 pr-10 text-left first:rounded-t-xl last:rounded-b-xl focus-visible:z-10",
-                selected ? "bg-accent/10" : "hover:bg-fg/5",
-              )}
-            >
-              <InstanceIcon inst={inst} size={32} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{inst.name}</span>
-                <span className="block truncate text-xs text-muted">{describe(inst)}</span>
-              </span>
-              {state !== "idle" && (
-                <Badge tone="success">{t(state === "running" ? "Running" : "Launching")}</Badge>
-              )}
-              <Check size={16} className="dashboard-instance-check pointer-events-none absolute right-4 top-1/2 -mt-2 text-accent" aria-hidden />
-            </button>
-          );
-        })}
-      </Card>
+      <button
+        type="button"
+        className="home-game home-new-game"
+        aria-label={t("New game")}
+        title={t("New game")}
+        onClick={() => openNewInstance(true)}
+      >
+        <Plus size={20} aria-hidden />
+      </button>
     </section>
   );
 }
@@ -234,50 +232,81 @@ export function LogPanel({ inst }: { inst: Instance }) {
   );
 }
 
-function Welcome() {
-  const openNewInstance = useLauncher((s) => s.openNewInstance);
+export function FirstGame() {
+  const { activeAccount, playFirstGame, firstGameSetup, openNewInstance, importModpack, pack } = useLauncher();
+  const busy = firstGameSetup === "checking" || firstGameSetup === "creating";
+  const failed = firstGameSetup === "version-error" || firstGameSetup === "create-error";
+  const label = busy ? t("Getting Minecraft ready…")
+    : !activeAccount ? t("Choose an account") : failed ? t("Try again") : t("Play Minecraft");
+
   return (
-    <Card className="flex items-center justify-between gap-4 p-6">
-      <div>
-        <p className="text-[17px] font-semibold">{t("Welcome to Novex")}</p>
-        <p className="mt-1 text-[13px] text-muted">{t("Create an instance to pick a version, then hit play.")}</p>
+    <section className="home-feature home-welcome" aria-labelledby="first-game-title">
+      <div className="home-feature-content">
+        <h2 id="first-game-title" className="text-balance text-3xl font-semibold leading-tight sm:text-4xl">
+          {t("Play Minecraft for the first time")}
+        </h2>
+        <p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">
+          {t(activeAccount
+            ? "Novex will get the latest Java Edition release ready for you. The first download can take a few minutes."
+            : "Choose an account, and Novex will help you start your first Minecraft world.")}
+        </p>
+        <Button
+          variant="primary"
+          icon={busy ? undefined : activeAccount ? Play : LogIn}
+          className="mt-5"
+          disabled={busy || !!pack}
+          onClick={playFirstGame}
+        >
+          {busy && <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden />}
+          {label}
+        </Button>
+        {busy && <p role="status" className="sr-only">{label}</p>}
+        {failed && (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {t(firstGameSetup === "version-error"
+              ? "Couldn't load Minecraft versions. Check your connection and try again."
+              : "Couldn't save the Minecraft setup. Check your available disk space and try again.")}
+          </p>
+        )}
+        <details className="mt-5 text-sm text-muted">
+          <summary className="home-setup-options w-fit cursor-pointer rounded-md">
+            <ChevronDown size={15} aria-hidden />
+            {t("More setup options")}
+          </summary>
+          <div className="mt-2 flex flex-wrap gap-1">
+            <Button variant="ghost" icon={Settings2} onClick={() => openNewInstance(true)} disabled={busy}>
+              {t("Choose a version or mods")}
+            </Button>
+            <Button variant="ghost" icon={FolderInput} onClick={importModpack} disabled={busy || !!pack}>
+              {t("Import a modpack")}
+            </Button>
+          </div>
+        </details>
       </div>
-      <Button variant="primary" icon={Plus} onClick={() => openNewInstance(true)}>
-        {t("New instance")}
-      </Button>
-    </Card>
+    </section>
   );
 }
 
 export function HomeScreen() {
   const current = useLauncher(selectedInstance);
-  const instances = useLauncher((state) => state.instances);
-  const status = useLauncher((state) => state.status);
-  const active = instances.filter((inst) => statusOf(status, inst.id).state !== "idle").length;
-  const time = instances.reduce((total, inst) => total + inst.playTimeSecs, 0);
+  const setScreen = useApp((state) => state.setScreen);
 
   return (
-    <div className="flex flex-col gap-5">
-      <h1 className="text-3xl font-semibold tracking-tight">{t("Overview")}</h1>
+    <div className="flex flex-col gap-6">
+      <h1 className="sr-only">{t("Home")}</h1>
       {current ? (
         <>
-          <div className="grid grid-cols-3 gap-3">
-            <DashboardStat icon={Boxes} label={t("Instances")} value={String(instances.length)} highlighted />
-            <DashboardStat icon={Activity} label={t("Active sessions")} value={String(active)} />
-            <DashboardStat icon={Clock3} label={t("Play time")} value={playTime(time)} />
+          <div className="home-showcase">
+            <GameList current={current} />
+            <SelectedInstance inst={current} />
           </div>
-          <div className="grid gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-            <section className="min-w-0" aria-labelledby="home-selected">
-              <h2 id="home-selected" className="mb-3 text-sm font-semibold">{t("Selected instance")}</h2>
-              <SelectedInstance inst={current} />
-            </section>
-            <InstanceList current={current} />
-          </div>
+          <Button icon={BookOpen} className="self-start" onClick={() => setScreen("guide")}>
+            {t("Beginner's guide")}
+            <ArrowRight size={14} aria-hidden />
+          </Button>
+          <WhatsNew compact />
         </>
-      ) : (
-        <Welcome />
-      )}
-      <WhatsNew compact />
+      ) : <FirstGame />}
     </div>
   );
 }

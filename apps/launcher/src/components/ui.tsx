@@ -18,7 +18,7 @@ export function Button({
         "inline-flex h-9 items-center justify-center gap-2 rounded-md px-3.5 text-[13px] font-medium",
         "disabled:cursor-not-allowed disabled:opacity-40",
         variant === "primary" && "bg-accent text-accent-fg hover:brightness-110",
-        variant === "subtle" && "hairline border bg-surface text-fg hover:bg-raised",
+        variant === "subtle" && "glass-control hairline border bg-surface text-fg hover:bg-raised",
         variant === "ghost" && "text-muted hover:bg-fg/5 hover:text-fg",
         className,
       )}

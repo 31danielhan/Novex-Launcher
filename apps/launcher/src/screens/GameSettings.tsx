@@ -69,7 +69,14 @@ export function OptionTabs({ kind }: { kind: Kind }) {
 }
 
 export function GameSettingsScreen() {
-  return <OptionTabs kind="game" />;
+  return (
+    <>
+      <p className="mb-4 text-sm text-muted">
+        {t("These are launcher presets. To apply them to a game, open that instance's Settings and choose Apply presets while Minecraft is closed.")}
+      </p>
+      <OptionTabs kind="game" />
+    </>
+  );
 }
 
 interface InstanceOptions {
@@ -87,6 +94,7 @@ export function InstanceClientOptions({ instance, revision, onManageInstallation
   const setError = useLauncher((s) => s.setError);
   const [values, setValues] = useState<Options | null>();
   const [readError, setReadError] = useState<string | null>(null);
+  const [lastRead, setLastRead] = useState<Date | null>(null);
   const pending = useRef(0);
   const request = useRef(0);
   const previous = useRef<Options>({});
@@ -105,6 +113,7 @@ export function InstanceClientOptions({ instance, revision, onManageInstallation
         previous.current = loaded ?? {};
         setValues(loaded);
         setReadError(null);
+        setLastRead(new Date());
       } catch (error) {
         if (active && current === request.current) setReadError(errorText(error));
       }
@@ -151,6 +160,13 @@ export function InstanceClientOptions({ instance, revision, onManageInstallation
     <>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
         <p role="status">{message}</p>
+        {values && !readError && lastRead && (
+          <p className="text-xs">
+            {t("Last read from game files at {time}", {
+              time: new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(lastRead),
+            })}
+          </p>
+        )}
         {values === null && onManageInstallations && (
           <Button onClick={onManageInstallations}>{t("Manage installations")}</Button>
         )}

@@ -21,7 +21,7 @@ mod jars {
     include!(concat!(env!("OUT_DIR"), "/client_jars.rs"));
 }
 
-const FILE: &str = "novex-client.jar";
+pub(crate) const FILE: &str = "novex-client.jar";
 const FABRIC_API: &str = "P7dR8mSH";
 const SODIUM: &str = "AANobbMI";
 const EMBEDDIUM: &str = "sk9rgfiA";
@@ -675,6 +675,17 @@ pub fn sync(paths: &Paths, inst: &Instance) -> Result<bool> {
         }
         _ => Ok(false),
     }
+}
+
+/// Stage a compatible bundled client. The launch flow resolves its companion mods.
+pub(crate) fn write_bundled_jar(paths: &Paths, inst: &Instance) -> Result<bool> {
+    let Some(jar) = jar_for(inst) else {
+        return Ok(false);
+    };
+    let path = jar_path(paths, &inst.id);
+    std::fs::create_dir_all(instances::game_dir(paths, &inst.id).join("mods"))?;
+    std::fs::write(path, jar)?;
+    Ok(true)
 }
 
 /// Installs the client and its companion mods into an instance.

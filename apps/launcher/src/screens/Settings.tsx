@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 import { flushSettings, launcherSettingsKey, writeSettings } from "../lib/settingsWrites";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { palettes, useApp, type ThemePref } from "../store";
+import { isGlassPalette, palettes, useApp, type ThemePref } from "../store";
 import { languages, type LanguagePref } from "../i18n";
 import { useLauncher } from "../launcher";
 import {
@@ -284,7 +284,7 @@ export function SettingsScreen() {
     windowBlur,
     setWindowBlur,
   } = useApp();
-  const glass = !["poly", "pcl", "prism", "minecraft"].includes(palette);
+  const glass = isGlassPalette(palette);
   const settings = useSettings();
   const { accounts, activeAccount, openAccounts } = useLauncher();
   const info = useSystemInfo();
@@ -448,7 +448,7 @@ export function SettingsScreen() {
             <div className="px-4 py-3 text-[12px] text-muted">
               <p className="mb-1 font-medium text-fg">{t("Image credits")}</p>
               <p className="select-text">
-                {t("Version backgrounds are screenshots by Xbox México and Xbox MENA, from Wikimedia Commons (commons.wikimedia.org/wiki/Category:Screenshots_of_Minecraft), licensed under CC BY 3.0 (creativecommons.org/licenses/by/3.0). Cropped and resized. Novex is not affiliated with or endorsed by Mojang, Microsoft or Xbox.")}
+                {t("Minecraft background artwork © Mojang and Microsoft. Novex is an independent project.")}
               </p>
               <p className="mb-1 mt-3 font-medium text-fg">{t("Credits")}</p>
               <p className="select-text">

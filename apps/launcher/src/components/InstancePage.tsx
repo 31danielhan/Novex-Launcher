@@ -33,6 +33,7 @@ import { statusOf, useLauncher } from "../launcher";
 import { useApp } from "../store";
 import { inputClass } from "./Dialog";
 import { InstanceIcon, PlayButton, ProgressBar } from "./InstanceCard";
+import { LaunchRecovery } from "./LaunchRecovery";
 import { InstanceSettings } from "./InstanceSettings";
 import { LiveSession } from "./LiveSession";
 import { companions } from "../screens/Client";
@@ -310,6 +311,8 @@ export function InstancePage({ inst }: { inst: Instance }) {
     setNotice,
   } = useLauncher();
   const setScreen = useApp((s) => s.setScreen);
+  const contentRevision = useLauncher((s) => s.contentRevision);
+  const pickImportFiles = useLauncher((s) => s.pickImportFiles);
   const [section, setSection] = useState<Section>("overview");
   const tab: Tab =
     section === "resourcepack" || section === "shader" ? section : "mod";
@@ -346,9 +349,12 @@ export function InstancePage({ inst }: { inst: Instance }) {
   useEffect(() => {
     setItems(null);
     setUpdates(null);
-    load();
     check();
-  }, [load, check]);
+  }, [check]);
+
+  useEffect(() => {
+    void load();
+  }, [load, contentRevision]);
 
   const act = async (fn: () => Promise<unknown>) => {
     try {
@@ -482,6 +488,7 @@ export function InstancePage({ inst }: { inst: Instance }) {
           <PlayButton inst={inst} large />
         </div>
         <ProgressBar s={s} />
+        <LaunchRecovery inst={inst} />
       </Card>
 
       <div
@@ -563,6 +570,7 @@ export function InstancePage({ inst }: { inst: Instance }) {
             >
               {t("Folder")}
             </Button>
+            <Button onClick={pickImportFiles}>{t("Import files")}</Button>
             <Button icon={Plus} onClick={browse}>
               {t("Add")}
             </Button>

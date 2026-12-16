@@ -181,6 +181,9 @@ export function InstanceSettings({ inst }: { inst: Instance }) {
           <Button variant="ghost" icon={Copy} disabled={busy} onClick={() => run(() => api.cloneInstance(inst.id))}>
             {t("Duplicate")}
           </Button>
+          <Button variant="ghost" icon={Copy} disabled={busy} onClick={() => useLauncher.getState().openNewInstance(true, inst.id)}>
+            {t("Copy setup")}
+          </Button>
           <Button
             variant="ghost"
             icon={Trash2}

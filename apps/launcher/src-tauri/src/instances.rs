@@ -14,6 +14,8 @@ use crate::platform::{now_secs, Paths};
 use crate::settings::Settings;
 use crate::AppState;
 
+pub(crate) mod setup;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Instance {

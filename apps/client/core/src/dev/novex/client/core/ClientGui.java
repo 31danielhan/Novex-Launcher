@@ -177,7 +177,7 @@ public final class ClientGui {
 				NovexCore.uiFont = false;
 			}
 		} else if (settings) {
-			if (game.active() && (NovexCore.config.hitboxes || panel.previewsHud())) Hud.drawWidgets(g, game);
+			if (game.active() && NovexCore.config.hitboxes) Hud.drawWidgets(g, game);
 			NovexCore.uiFont = true;
 			try {
 				panel.render(g, game, mx, my);

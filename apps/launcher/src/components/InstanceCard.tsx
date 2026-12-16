@@ -53,13 +53,29 @@ export function InstanceIcon({ inst, size = 44 }: { inst: Instance; size?: numbe
   return icon ? <RemoteIcon key={icon} url={icon} size={size} fallback={fallback} /> : fallback;
 }
 
-export function progressLabel(s: Status) {
-  if (s.state !== "launching") return "";
-  return s.total > 0 ? `${s.stage} · ${s.done}/${s.total}` : `${s.stage}…`;
+const launchStages: Record<string, string> = {
+  "Preparing version": "Checking the Minecraft version",
+  "Downloading Java": "Downloading Java",
+  "Downloading Minecraft": "Downloading Minecraft",
+  "Downloading libraries": "Downloading files Minecraft needs",
+  "Downloading assets": "Downloading textures and sounds",
+  "Checking performance mods": "Checking performance mods",
+  Starting: "Starting Minecraft",
+};
+
+export function launchStage(stage: string) {
+  return t(launchStages[stage] ?? stage);
 }
 
-export function PlayButton({ inst, large }: { inst: Instance; large?: boolean }) {
-  const { status, launch, kill } = useLauncher();
+export function progressLabel(s: Status) {
+  if (s.state !== "launching") return "";
+  return s.total > 0
+    ? `${launchStage(s.stage)} · ${Math.round(Math.min(1, s.done / s.total) * 100)}%`
+    : `${launchStage(s.stage)}…`;
+}
+
+export function PlayButton({ inst, large, showSession = true }: { inst: Instance; large?: boolean; showSession?: boolean }) {
+  const { status, launchFailures, activeAccount, launch, kill } = useLauncher();
   const s = statusOf(status, inst.id);
   const size = large ? "h-10 px-6" : "h-8 px-3";
   if (s.state === "running") {
@@ -72,14 +88,14 @@ export function PlayButton({ inst, large }: { inst: Instance; large?: boolean })
   if (s.state === "launching") {
     return (
       <Button variant="primary" disabled className={size}>
-        <Loader2 size={16} className="animate-spin" />
+        <Loader2 size={16} className="motion-safe:animate-spin" />
         {t("Launching")}
       </Button>
     );
   }
   return (
-    <Button variant="primary" icon={Play} onClick={() => launch(inst.id)} className={size}>
-      {t("Play")}
+    <Button variant="primary" icon={Play} onClick={() => launch(inst.id, { showSession })} className={size}>
+      {t(!activeAccount ? "Sign in to play" : launchFailures[inst.id] ? "Retry" : "Play")}
     </Button>
   );
 }
@@ -89,8 +105,14 @@ export function ProgressBar({ s }: { s: Status }) {
   const progress = s.total > 0 ? Math.max(0, Math.min(1, s.done / s.total)) : null;
   return (
     <div className="mt-3">
-      <div className="slot h-1.5 overflow-hidden rounded-sm bg-fg/10">
+      <div
+        role="progressbar"
+        aria-label={launchStage(s.stage)}
+        aria-valuenow={progress === null ? undefined : Math.round(progress * 100)}
+        className="slot h-1.5 overflow-hidden rounded-sm bg-fg/10"
+      >
         <div
+          key={progress === null ? "pending" : s.stage}
           className={cx(
             "h-full bg-success",
             progress === null ? "w-1/3 motion-safe:animate-pulse" : "launcher-progress-fill w-full origin-left",
@@ -98,7 +120,12 @@ export function ProgressBar({ s }: { s: Status }) {
           style={progress === null ? undefined : { transform: `scaleX(${progress})` }}
         />
       </div>
-      <p className="mt-1.5 truncate text-[12px] text-muted">{progressLabel(s)}</p>
+      <p className="mt-1.5 text-[12px] text-muted" role="status">{launchStage(s.stage)}…</p>
+      {progress !== null && (
+        <p aria-hidden className="text-[11px] tabular-nums text-muted">
+          {t("{percent}% of this step", { percent: Math.round(progress * 100) })}
+        </p>
+      )}
     </div>
   );
 }

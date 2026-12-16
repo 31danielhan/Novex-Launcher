@@ -5,6 +5,7 @@
 
 pub mod curseforge;
 pub mod modpack;
+pub(crate) mod local;
 pub mod modrinth;
 
 use std::collections::{HashSet, VecDeque};
@@ -284,7 +285,7 @@ pub fn list_installed(paths: &Paths, id: &str) -> Result<Vec<InstalledItem>> {
             };
             let ext_ok = [".jar", ".zip", ".litemod"]
                 .iter()
-                .any(|x| file.ends_with(x));
+                .any(|x| file.to_ascii_lowercase().ends_with(x));
             if !ext_ok {
                 continue;
             }

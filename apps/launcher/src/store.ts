@@ -1,10 +1,9 @@
 import { create } from "zustand";
 import { languages, resolveLanguage, setLanguage as applyLanguage, type LanguagePref } from "./i18n";
 
-export type Screen = "home" | "instances" | "browse" | "skins" | "client" | "bedrock" | "game" | "settings" | "updates";
+export type Screen = "home" | "instances" | "browse" | "skins" | "client" | "bedrock" | "game" | "settings" | "updates" | "guide";
 export type ThemePref = "dark" | "light" | "system";
-/** Color theme. Most use liquid-glass surfaces over a colored backdrop (Classic only lightly);
-    PCL and Prism are flat. */
+/** Launcher palettes with either liquid-glass or flat surfaces. */
 export type Palette =
   | "classic"
   | "glass"
@@ -21,7 +20,11 @@ export type Palette =
 
 export type SearchTarget = "game" | "client" | "browse";
 
-const flat: Palette[] = ["pcl", "prism", "minecraft", "poly"];
+const flatPalettes: Palette[] = ["pcl", "prism", "minecraft", "poly"];
+
+export function isGlassPalette(palette: Palette) {
+  return !flatPalettes.includes(palette);
+}
 
 export const palettes: { value: Palette; label: string; swatch: string }[] = [
   // Colors from OneLauncher's PolyGlass themes by Polyfrost (GPL-3.0).
@@ -44,8 +47,7 @@ const PALETTE_KEY = "novex.palette";
 const LANGUAGE_KEY = "novex.language";
 const BLUR_KEY = "novex.windowBlur";
 
-/** How much glass themes blur the desktop behind them, 0–100 percent. The tint over it stays at
-    80% (--window-alpha in styles.css). */
+/** How much glass themes blur the desktop behind them, 0–100 percent. */
 function readBlur(): number {
   try {
     const raw = localStorage.getItem(BLUR_KEY);
@@ -85,13 +87,13 @@ function applyTheme(pref: ThemePref) {
   document.documentElement.dataset.theme = resolved;
   // The desktop blur behind glass themes goes dark or light with the mode.
   const palette = document.documentElement.dataset.palette as Palette | undefined;
-  if (palette && !flat.includes(palette)) windowGlass(true, readBlur());
+  if (palette && isGlassPalette(palette)) windowGlass(true, readBlur());
 }
 
 function applyPalette(p: Palette) {
   const root = document.documentElement;
   root.dataset.palette = p;
-  const glass = !flat.includes(p);
+  const glass = isGlassPalette(p);
   if (glass) root.dataset.glass = "";
   else delete root.dataset.glass;
   windowGlass(glass, readBlur());
@@ -144,7 +146,7 @@ export const useApp = create<AppState>((set) => ({
   setWindowBlur: (windowBlur) => {
     write(BLUR_KEY, String(windowBlur));
     set({ windowBlur });
-    if (!flat.includes(useApp.getState().palette)) windowGlass(true, windowBlur);
+    if (isGlassPalette(useApp.getState().palette)) windowGlass(true, windowBlur);
   },
   pendingSearch: null,
   setPendingSearch: (pendingSearch) => set({ pendingSearch }),

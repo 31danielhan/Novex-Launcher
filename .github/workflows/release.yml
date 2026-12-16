@@ -161,6 +161,11 @@ jobs:
           download="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
           sed -e "s|{version}|$version|g" -e "s|{download}|$download|g" .github/release-downloads.md > notes.md
           echo >> notes.md
+          release_notes=".github/release-notes/$GITHUB_REF_NAME.md"
+          if [ -f "$release_notes" ]; then
+            cat "$release_notes" >> notes.md
+            echo >> notes.md
+          fi
           gh release view "$GITHUB_REF_NAME" --json body -q .body >> notes.md
           gh release edit "$GITHUB_REF_NAME" --notes-file notes.md --draft=false --latest
           gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name' | grep '\.sig$' |

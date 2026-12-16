@@ -6,6 +6,7 @@ import { LauncherNavigation } from "./components/LauncherNavigation";
 import { QuickActions } from "./components/QuickActions";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { AccountsDialog, Avatar } from "./components/AccountsDialog";
+import { FileImport } from "./components/FileImport";
 import { NewInstanceDialog } from "./components/NewInstanceDialog";
 import { DeleteInstanceDialog } from "./components/DeleteInstanceDialog";
 import { LogsDialog } from "./components/LogsDialog";
@@ -13,7 +14,7 @@ import { progressLabel } from "./components/InstanceCard";
 import { cx } from "./components/ui";
 import { useApp, type Screen } from "./store";
 import { languages, resolveLanguage } from "./i18n";
-import { initLauncher, useLauncher } from "./launcher";
+import { initLauncher, selectedInstance, useLauncher } from "./launcher";
 import { HomeScreen } from "./screens/Home";
 import { InstancesScreen } from "./screens/Instances";
 import { BrowseScreen } from "./screens/Browse";
@@ -22,11 +23,12 @@ import { BedrockScreen } from "./screens/Bedrock";
 import { SkinsScreen } from "./screens/Skins";
 import { UpdatesScreen } from "./screens/Updates";
 import { SettingsScreen } from "./screens/Settings";
+import { GuideScreen } from "./screens/Guide";
 import { GameSettingsScreen } from "./screens/GameSettings";
 
 const titles: Record<Screen, string> = {
   home: "Home",
-  instances: "Instances",
+  instances: "Your games",
   browse: "Browse",
   skins: "Skins",
   client: "Novex Client",
@@ -34,6 +36,7 @@ const titles: Record<Screen, string> = {
   game: "Game settings",
   settings: "Settings",
   updates: "Updates",
+  guide: "Beginner's guide",
 };
 
 const screens: Record<Screen, () => JSX.Element> = {
@@ -46,6 +49,7 @@ const screens: Record<Screen, () => JSX.Element> = {
   game: GameSettingsScreen,
   settings: SettingsScreen,
   updates: UpdatesScreen,
+  guide: GuideScreen,
 };
 
 function TopBar() {
@@ -69,7 +73,7 @@ function TopBar() {
           onClick={() => openAccounts(true)}
           aria-label={name ?? t("Sign in")}
           title={name ?? t("Sign in")}
-          className="grid size-9 shrink-0 place-items-center rounded-full bg-surface/70 text-muted transition-colors hover:bg-surface hover:text-fg"
+          className="glass-control grid size-9 shrink-0 place-items-center rounded-full bg-surface/70 text-muted transition-colors hover:bg-surface hover:text-fg"
         >
           {active ? <Avatar key={active.uuid} account={active} size={22} /> : <UserRound size={17} />}
         </button>
@@ -108,8 +112,11 @@ function UpdateButton() {
 }
 
 function StatusBar() {
-  const { alerts, dismissAlert, applyUpdate, openContent, status, instances, error, setError, notice, setNotice, pack } = useLauncher();
-  const launching = Object.entries(status).find(([, s]) => s.state === "launching");
+  const screen = useApp((s) => s.screen);
+  const current = useLauncher(selectedInstance);
+  const { alerts, dismissAlert, applyUpdate, openContent, contentFor, status, instances, error, setError, notice, setNotice, pack } = useLauncher();
+  const visible = screen === "home" ? current?.id : screen === "instances" ? contentFor : null;
+  const launching = Object.entries(status).find(([id, s]) => id !== visible && s.state === "launching");
   const name = launching && instances.find((i) => i.id === launching[0])?.name;
 
   return (
@@ -179,10 +186,17 @@ function StatusBar() {
         </div>
       )}
       {launching && (
-        <div className="glass hairline rounded-lg border bg-surface px-3 py-2 text-[12px] shadow-lg">
+        <button
+          type="button"
+          className="glass hairline pointer-events-auto rounded-lg border bg-surface px-3 py-2 text-left text-[12px] shadow-lg hover:bg-raised"
+          onClick={() => {
+            openContent(launching[0]);
+            useApp.getState().setScreen("instances");
+          }}
+        >
           <span className="font-medium">{name}</span>
           <span className="text-muted"> · {progressLabel(launching[1])}</span>
-        </div>
+        </button>
       )}
     </div>
   );
@@ -248,7 +262,7 @@ export default function App() {
       <div className="backdrop" aria-hidden />
       <TopBar key={language} />
       <div className="flex min-h-0 flex-1">
-        {ready && <QuickActions />}
+        {ready && screen === "instances" && <QuickActions />}
         <main key={language} className="min-w-0 flex-1 overflow-y-auto">
           <div key={screen} className="mx-auto max-w-6xl px-6 pb-8 pt-4">
             {screen !== "home" && (
@@ -260,6 +274,7 @@ export default function App() {
       </div>
       <StatusBar />
       <AccountsDialog />
+      {ready && <FileImport />}
       <NewInstanceDialog />
       <DeleteInstanceDialog />
       <LogsDialog />

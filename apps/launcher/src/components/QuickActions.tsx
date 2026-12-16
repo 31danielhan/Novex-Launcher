@@ -53,6 +53,8 @@ export function QuickActions() {
     }
   };
 
+  if (!inst) return null;
+
   return (
     <aside aria-label={inst ? t("Quick actions for {name}", { name: inst.name }) : t("Quick actions")}
       className="flex w-[4.5rem] shrink-0 flex-col items-center gap-4 overflow-y-auto py-5 pl-3 pr-2">
@@ -63,7 +65,7 @@ export function QuickActions() {
         busy={launching}
         primary={!!inst && status?.state === "idle"}
         disabled={!inst || status?.state !== "idle"}
-        onClick={() => { if (inst) void launch(inst.id, { showSession: false }); }}
+        onClick={() => { void launch(inst.id, { showSession: screen !== "home" }); }}
       />
       <Action
         icon={Square}

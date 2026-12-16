@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Loader2, LogIn, Trash2, UserPlus } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, errorText, type Account, type DeviceCode } from "../lib/api";
@@ -123,6 +123,8 @@ function SignIn({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const finish = useRef(onDone);
+  useEffect(() => { finish.current = onDone; }, [onDone]);
 
   useEffect(() => {
     let alive = true;
@@ -132,7 +134,7 @@ function SignIn({
         if (!alive) return;
         setCode(c);
         const account = await api.authFinish(c);
-        if (alive) onDone(account);
+        if (alive) finish.current(account);
       } catch (e) {
         if (alive) setError(errorText(e));
       }
@@ -141,7 +143,7 @@ function SignIn({
       alive = false;
       api.authCancel().catch(() => {});
     };
-  }, [onDone]);
+  }, []);
 
   const copyLink = async () => {
     if (!code) return;
@@ -244,12 +246,41 @@ export function AccountsDialog() {
     openAccounts(false);
   };
 
+  const microsoftOption = (
+    <div className={cx("space-y-2", accounts.length > 0 && "hairline border-t pt-4")}>
+      {microsoft.length > 0 ? (
+        <p className="text-[12px] font-medium text-muted">
+          {t("Microsoft accounts ({n})", { n: microsoft.length })}
+        </p>
+      ) : (
+        <p className="text-[13px] leading-relaxed text-muted">
+          {t("Use the Microsoft account that owns Minecraft: Java Edition. This lets you use your Minecraft profile and join online servers.")}
+        </p>
+      )}
+      <Button
+        variant={accounts.length === 0 ? "primary" : undefined}
+        icon={LogIn}
+        className="w-full"
+        onClick={() => {
+          setNotice(null);
+          setSigningIn(true);
+        }}
+      >
+        {microsoft.length > 0 ? t("Add another Microsoft account") : t("Sign in with Microsoft")}
+      </Button>
+    </div>
+  );
+
   return (
-    <Dialog open={accountsOpen} onClose={close} title={t("Accounts")}>
+    <Dialog open={accountsOpen} onClose={close} title={t(accounts.length === 0 ? "Choose an account" : "Accounts")}>
       {signingIn ? (
         <SignIn
           another={microsoft.length > 0}
           onDone={(account) => {
+            if (accounts.length === 0) {
+              void refreshAccounts().then(close);
+              return;
+            }
             const already = accounts.some((a) => a.uuid === account.uuid);
             setNotice(
               already
@@ -327,27 +358,24 @@ export function AccountsDialog() {
             </ul>
           )}
 
-          {accounts.length === 0 && (
-            <p className="text-[13px] text-muted">
-              {t("Pick a player name to play offline, or sign in with Microsoft for online servers.")}
-            </p>
-          )}
+          {accounts.length === 0 && microsoftOption}
 
-          <div className="space-y-2">
-            <p className="text-[12px] font-medium text-muted">{t("Offline account")}</p>
+          <details open={accounts.length > 0 || undefined} className="hairline space-y-2 border-t pt-3">
+            <summary className="w-fit cursor-pointer rounded-md text-sm font-medium text-muted hover:text-fg">{t("Play offline")}</summary>
             <form
               className="flex gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (nameProblem) return;
-                run(async () => {
+                void run(async () => {
                   await api.addOffline(offlineName.trim());
                   setOfflineName("");
+                  if (accounts.length === 0) close();
                 });
               }}
             >
               <input
-                autoFocus={accounts.length === 0}
+                aria-label={t("Player name")}
                 value={offlineName}
                 onChange={(e) => setOfflineName(e.target.value)}
                 placeholder={t("Player name")}
@@ -355,41 +383,20 @@ export function AccountsDialog() {
                 spellCheck={false}
                 className={inputClass}
               />
-              <Button variant="primary" icon={UserPlus} type="submit" disabled={!!nameProblem}>
-                {t("Add")}
+              <Button icon={UserPlus} type="submit" disabled={!!nameProblem}>
+                {t("Add profile")}
               </Button>
             </form>
             {showNameProblem ? (
               <p className="text-[12px] text-danger">{nameProblem}</p>
             ) : (
               <p className="text-[12px] text-muted">
-                {t("Offline accounts can play singleplayer, LAN and servers in offline mode. Online servers need your Microsoft account.")}
+                {t("Choose a player name for singleplayer or local multiplayer. Most online servers require Microsoft sign-in.")}
               </p>
             )}
-          </div>
+          </details>
 
-          <div className="hairline space-y-2 border-t pt-4">
-            <p className="text-[12px] font-medium text-muted">
-              {microsoft.length > 1
-                ? t("Microsoft accounts ({n})", { n: microsoft.length })
-                : t("Microsoft account")}
-            </p>
-            <Button
-              icon={LogIn}
-              className="w-full"
-              onClick={() => {
-                setNotice(null);
-                setSigningIn(true);
-              }}
-            >
-              {microsoft.length > 0 ? t("Add another Microsoft account") : t("Sign in with Microsoft")}
-            </Button>
-            {microsoft.length > 0 && (
-              <p className="text-[12px] text-muted">
-                {t("Add as many as you like, then click one above to switch to it.")}
-              </p>
-            )}
-          </div>
+          {accounts.length > 0 && microsoftOption}
 
           {notice && <p className="text-[13px] text-muted">{notice}</p>}
           {error && <p className="text-[13px] text-danger">{error}</p>}

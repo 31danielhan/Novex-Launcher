@@ -128,10 +128,10 @@ export function GlobalSearch() {
         placeholder={t("Search")}
         aria-label={t("Search settings, instances, mods")}
         spellCheck={false}
-        className="hairline h-9 w-full rounded-full border bg-surface pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-muted focus:border-accent/60"
+        className="glass-control hairline h-9 w-full rounded-full border bg-surface pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-muted focus:border-accent/60"
       />
       {open && results.length > 0 && (
-        <div className="hairline absolute right-0 top-full z-40 mt-2 max-h-96 w-96 overflow-y-auto rounded-xl border bg-surface p-1.5 shadow-2xl">
+        <div className="glass-overlay hairline absolute right-0 top-full z-40 mt-2 max-h-96 w-96 overflow-y-auto rounded-xl border bg-surface p-1.5 shadow-2xl">
           {results.map((r, i) => (
             <button
               key={r.key}

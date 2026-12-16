@@ -461,6 +461,26 @@ fn same_keybind_format(a: &str, b: &str) -> bool {
     (version(a) >= (1, 13, 0)) == (version(b) >= (1, 13, 0))
 }
 
+pub(crate) fn copy_instance_options(from: &Path, to: &Path, source: &str, target: &str) -> Result<()> {
+    for name in ["options.txt", "optionsof.txt", "optionsshaders.txt"] {
+        let path = from.join(name);
+        if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        if name == "options.txt" && !same_keybind_format(source, target) {
+            let options = std::fs::read_to_string(path)?;
+            let copy: String = options.lines()
+                .filter(|line| !line.starts_with("key_") && !line.starts_with("key."))
+                .map(|line| format!("{line}\n"))
+                .collect();
+            std::fs::write(to.join(name), copy)?;
+        } else {
+            std::fs::copy(path, to.join(name))?;
+        }
+    }
+    Ok(())
+}
+
 fn copy_missing(from: &Path, to: &Path) -> Result<()> {
     if !from.is_dir() {
         return Ok(());

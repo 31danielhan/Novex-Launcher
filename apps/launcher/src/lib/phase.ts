@@ -2,6 +2,16 @@ import type { Status } from "../launcher";
 
 export type Phase = "preparing" | "loading" | "menu" | "joining" | "playing" | "saving" | "closing";
 
+export const phaseLabel: Record<Phase, string> = {
+  preparing: "Preparing",
+  loading: "Loading game",
+  menu: "In menus",
+  joining: "Joining world",
+  playing: "Playing",
+  saving: "Saving",
+  closing: "Closing",
+};
+
 /** Phases in the order a session usually goes through them; saving and closing sit outside it. */
 export const phaseSteps: Phase[] = ["preparing", "loading", "menu", "joining", "playing"];
 

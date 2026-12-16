@@ -1,14 +1,16 @@
 import { t } from "../i18n";
-import { Boxes, FolderInput, Plus } from "lucide-react";
+import { FolderInput, Plus } from "lucide-react";
 import { useLauncher } from "../launcher";
-import { Button, EmptyState, PageHeader } from "../components/ui";
+import { Button, PageHeader } from "../components/ui";
 import { InstanceCard } from "../components/InstanceCard";
 import { InstancePage } from "../components/InstancePage";
+import { FirstGame } from "./Home";
 
 export function InstancesScreen() {
-  const { instances, openNewInstance, importModpack, pack, contentFor } = useLauncher();
+  const { instances, openNewInstance, pickImportFiles, pack, contentFor } = useLauncher();
   const open = instances.find((i) => i.id === contentFor);
   if (open) return <InstancePage key={open.id} inst={open} />;
+  if (!instances.length) return <FirstGame />;
 
   const create = (
     <Button variant="primary" icon={Plus} onClick={() => openNewInstance(true)}>
@@ -25,9 +27,9 @@ export function InstancesScreen() {
             <Button
               variant="ghost"
               icon={FolderInput}
-              onClick={importModpack}
+              onClick={pickImportFiles}
               disabled={!!pack}
-              title={t("Import a .mrpack or CurseForge modpack .zip")}
+              title={t("Import Minecraft files")}
             >
               {t("Import")}
             </Button>
@@ -35,20 +37,11 @@ export function InstancesScreen() {
           </>
         }
       />
-      {instances.length > 0 ? (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {instances.map((i) => (
-            <InstanceCard key={i.id} inst={i} />
-          ))}
-        </div>
-      ) : (
-        <EmptyState
-          icon={Boxes}
-          title={t("No instances")}
-          body={t("Create a vanilla or modded instance, install a modpack from Browse, or import a .mrpack or CurseForge .zip.")}
-          action={create}
-        />
-      )}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {instances.map((i) => (
+          <InstanceCard key={i.id} inst={i} />
+        ))}
+      </div>
     </>
   );
 }

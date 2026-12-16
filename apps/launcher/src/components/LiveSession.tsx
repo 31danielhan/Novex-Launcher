@@ -3,20 +3,10 @@ import { Camera, Cpu, FolderOpen, Gauge, Globe, MemoryStick, Package, Palette, S
 import { t } from "../i18n";
 import { statusOf, useLauncher } from "../launcher";
 import { api, inTauri, type ClientStatus, type Instance, type InstanceStats } from "../lib/api";
-import { gamePhase, phaseSteps, type Phase } from "../lib/phase";
+import { gamePhase, phaseLabel, phaseSteps, type Phase } from "../lib/phase";
 import { useApp } from "../store";
 import { FolderButton, LogPanel, playTime } from "../screens/Home";
 import { Badge, Button, Card, cx } from "./ui";
-
-const phaseLabel: Record<Phase, string> = {
-  preparing: "Preparing",
-  loading: "Loading game",
-  menu: "In menus",
-  joining: "Joining world",
-  playing: "Playing",
-  saving: "Saving",
-  closing: "Closing",
-};
 
 const phaseHint: Record<Phase, string> = {
   preparing: "Checking files, Java and your account.",

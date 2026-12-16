@@ -12,6 +12,10 @@ export type Status =
   | { state: "launching"; stage: string; done: number; total: number }
   | { state: "running" };
 
+export type LaunchFailure =
+  | { kind: "launch"; stage: string; message: string }
+  | { kind: "exit"; code: number };
+
 export interface PackProgress {
   title: string;
   stage: string;
@@ -43,6 +47,11 @@ export interface Alert {
   action?: { label: string; run: "update" } | { label: string; instance: string };
 }
 
+interface InstanceUpdates {
+  content: number | null;
+  client: boolean | null;
+}
+
 const MAX_LOG_LINES = 5000;
 const SEEN_VERSION_KEY = "novex.seenVersion";
 const SELECTED_KEY = "novex.selectedInstance";
@@ -55,6 +64,8 @@ function readSelected(): string | null {
   }
 }
 const IDLE: Status = { state: "idle" };
+const launchAttempts = new Map<string, symbol>();
+const requestedStops = new Set<string>();
 
 interface LauncherState {
   instances: Instance[];
@@ -62,11 +73,14 @@ interface LauncherState {
   activeAccount: string | null;
   offlineAllowed: boolean;
   status: Record<string, Status>;
+  launchFailures: Record<string, LaunchFailure | undefined>;
   logs: Record<string, string[]>;
   error: string | null;
   alerts: Alert[];
   dismissAlert: (key: string) => void;
   checkContentUpdates: () => Promise<void>;
+  instanceUpdates: Record<string, InstanceUpdates | undefined>;
+  checkingContentUpdates: boolean;
   /** Success messages, shown like errors but not in red. */
   notice: string | null;
   /** The modpack being installed, if any. */
@@ -83,6 +97,10 @@ interface LauncherState {
   updating: { downloaded: number; total: number | null } | null;
   accountsOpen: boolean;
   newInstanceOpen: boolean;
+  copySetupFrom: string | null;
+  importFiles: string[];
+  contentRevision: number;
+  firstGameSetup: "checking" | "creating" | "version-error" | "create-error" | null;
   /** The instance the delete dialog asks about, if it's open. */
   deleteFor: string | null;
   logsFor: string | null;
@@ -90,9 +108,14 @@ interface LauncherState {
   refresh: () => Promise<void>;
   refreshAccounts: () => Promise<void>;
   launch: (id: string, options?: { showSession?: boolean }) => Promise<void>;
+  playFirstGame: () => Promise<void>;
   kill: (id: string) => Promise<void>;
   installModpack: (source: Source, projectId: string, versionId: string | null, title: string) => Promise<boolean>;
   importModpack: () => Promise<void>;
+  importModpackFile: (path: string) => Promise<boolean>;
+  pickImportFiles: () => Promise<void>;
+  reviewImportFiles: (paths: string[]) => void;
+  localContentChanged: () => void;
   checkForUpdates: (manual?: boolean) => Promise<void>;
   applyUpdate: () => Promise<void>;
   setError: (e: string | null) => void;
@@ -101,7 +124,7 @@ interface LauncherState {
   select: (id: string) => void;
   openContent: (id: string | null) => void;
   openAccounts: (open: boolean) => void;
-  openNewInstance: (open: boolean) => void;
+  openNewInstance: (open: boolean, copySetupFrom?: string) => void;
   openDelete: (id: string | null) => void;
   openLogs: (id: string | null) => void;
 }
@@ -112,32 +135,42 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   activeAccount: null,
   offlineAllowed: false,
   status: {},
+  launchFailures: {},
   logs: {},
   error: null,
   alerts: [],
+  instanceUpdates: {},
+  checkingContentUpdates: false,
   dismissAlert: (key) => {
     dismissed.add(key);
     set((s) => ({ alerts: s.alerts.filter((a) => a.key !== key) }));
   },
   checkContentUpdates: async () => {
-    for (const inst of get().instances) {
-      const [content, client] = await Promise.all([
-        api.contentUpdates(inst.id).catch(() => []),
-        api.clientStatus(inst.id).catch(() => null),
-      ]);
-      const count = content.length + (client?.outdated ? 1 : 0);
-      // Keyed by what's new, so a dismissed alert returns only when more updates appear.
-      const key = `content/${inst.id}/${content.map((u) => u.versionId).sort().join()}/${!!client?.outdated}`;
-      const text = t(count === 1 ? "1 update for {name}." : "{count} updates for {name}.", { count, name: inst.name });
-      set((s) => {
-        const others = s.alerts.filter((a) => !a.key.startsWith(`content/${inst.id}/`));
-        return {
-          alerts:
-            count && !dismissed.has(key)
-              ? [...others, { key, text, action: { label: t("View"), instance: inst.id } }]
-              : others,
-        };
-      });
+    if (get().checkingContentUpdates || !inTauri) return;
+    set({ checkingContentUpdates: true });
+    try {
+      for (const inst of get().instances) {
+        const [content, client] = await Promise.all([
+          api.contentUpdates(inst.id).catch(() => null),
+          api.clientStatus(inst.id).catch(() => null),
+        ]);
+        const count = (content?.length ?? 0) + (client?.outdated ? 1 : 0);
+        // Keyed by what's new, so a dismissed alert returns only when more updates appear.
+        const key = `content/${inst.id}/${content?.map((u) => u.versionId).sort().join() ?? ""}/${!!client?.outdated}`;
+        const text = t(count === 1 ? "1 update for {name}." : "{count} updates for {name}.", { count, name: inst.name });
+        set((s) => {
+          const others = s.alerts.filter((a) => !a.key.startsWith(`content/${inst.id}/`));
+          return {
+            instanceUpdates: { ...s.instanceUpdates, [inst.id]: { content: content?.length ?? null, client: client?.outdated ?? null } },
+            alerts:
+              count && !dismissed.has(key)
+                ? [...others, { key, text, action: { label: t("View"), instance: inst.id } }]
+                : others,
+          };
+        });
+      }
+    } finally {
+      set({ checkingContentUpdates: false });
     }
   },
   notice: null,
@@ -150,6 +183,10 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   updating: null,
   accountsOpen: false,
   newInstanceOpen: false,
+  copySetupFrom: null,
+  importFiles: [],
+  contentRevision: 0,
+  firstGameSetup: null,
   deleteFor: null,
   logsFor: null,
 
@@ -172,14 +209,38 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     }
   },
 
+  playFirstGame: async () => {
+    const state = get();
+    if (state.firstGameSetup === "checking" || state.firstGameSetup === "creating" || state.pack) return;
+    if (!state.activeAccount) {
+      set({ accountsOpen: true });
+      return;
+    }
+    set({ firstGameSetup: "checking" });
+    try {
+      const latest = (await api.versions()).find((version) => version.type === "release");
+      if (!latest) throw new Error("No Minecraft release found");
+      set({ firstGameSetup: "creating" });
+      const inst = await api.createInstance(`Minecraft ${latest.id}`, latest.id, "vanilla", null);
+      set((s) => ({ instances: [inst, ...s.instances.filter((i) => i.id !== inst.id)], firstGameSetup: null }));
+      get().select(inst.id);
+      await get().launch(inst.id, { showSession: false });
+    } catch {
+      set({ firstGameSetup: get().firstGameSetup === "creating" ? "create-error" : "version-error" });
+    }
+  },
+
   launch: async (id, { showSession = true } = {}) => {
     if (statusOf(get().status, id).state !== "idle") return;
     if (!get().activeAccount) {
       set({ accountsOpen: true });
       return;
     }
+    const attempt = Symbol();
+    launchAttempts.set(id, attempt);
     set((s) => ({
-      status: { ...s.status, [id]: { state: "launching", stage: "Starting", done: 0, total: 0 } },
+      status: { ...s.status, [id]: { state: "launching", stage: "Checking your settings", done: 0, total: 0 } },
+      launchFailures: { ...s.launchFailures, [id]: undefined },
       logs: { ...s.logs, [id]: [] },
       ...(showSession ? { contentFor: id } : {}),
     }));
@@ -187,17 +248,36 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     try {
       await flushSettings(launcherSettingsKey, instanceSettingsKey(id));
       await api.launch(id);
-      set((s) => ({ status: { ...s.status, [id]: { state: "running" } } }));
+      if (launchAttempts.get(id) !== attempt) return;
+      set((s) => statusOf(s.status, id).state === "launching"
+        ? { status: { ...s.status, [id]: { state: "running" } } }
+        : s);
       get().refresh();
     } catch (e) {
-      set((s) => ({ status: { ...s.status, [id]: IDLE }, error: errorText(e) }));
+      if (launchAttempts.get(id) !== attempt) return;
+      set((s) => {
+        const status = statusOf(s.status, id);
+        if (status.state !== "launching") return s;
+        return {
+          status: { ...s.status, [id]: IDLE },
+          launchFailures: {
+            ...s.launchFailures,
+            [id]: { kind: "launch", stage: status.stage, message: errorText(e) },
+          },
+        };
+      });
+    } finally {
+      if (launchAttempts.get(id) === attempt) launchAttempts.delete(id);
     }
   },
 
   kill: async (id) => {
+    if (statusOf(get().status, id).state !== "running" || requestedStops.has(id)) return;
+    requestedStops.add(id);
     try {
       await api.kill(id);
     } catch (e) {
+      requestedStops.delete(id);
       set({ error: errorText(e) });
     }
   },
@@ -229,17 +309,41 @@ export const useLauncher = create<LauncherState>((set, get) => ({
       title: t("Import a modpack"),
       filters: [{ name: t("Modpacks"), extensions: ["mrpack", "zip"] }],
     });
-    if (typeof path !== "string") return;
+    if (typeof path === "string") await get().importModpackFile(path);
+  },
+
+  importModpackFile: async (path) => {
+    if (get().pack) return false;
     set({ pack: { title: path.split(/[\\/]/).pop() ?? t("Modpack"), stage: "Starting", done: 0, total: 0 } });
     try {
-      finishPack(await api.importModpack(path));
+      const installed = await api.importModpack(path);
+      finishPack(installed);
+      await get().refresh();
+      get().select(installed.instance.id);
+      return true;
     } catch (e) {
       set({ error: errorText(e) });
+      return false;
     } finally {
       set({ pack: null });
-      get().refresh();
     }
   },
+
+  pickImportFiles: async () => {
+    try {
+      const paths = await open({
+        title: t("Import Minecraft files"),
+        multiple: true,
+        filters: [{ name: t("Minecraft add-ons"), extensions: ["jar", "litemod", "mrpack", "zip"] }],
+      });
+      if (paths) get().reviewImportFiles(Array.isArray(paths) ? paths : [paths]);
+    } catch (e) {
+      set({ error: errorText(e) });
+    }
+  },
+
+  reviewImportFiles: (paths) => set({ importFiles: [...new Set(paths)] }),
+  localContentChanged: () => set((s) => ({ contentRevision: s.contentRevision + 1 })),
 
   checkForUpdates: async (manual = false) => {
     if (get().checkingUpdate || get().updating || (!navigator.onLine && !manual)) return;
@@ -313,7 +417,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   },
   openContent: (contentFor) => set({ contentFor }),
   openAccounts: (accountsOpen) => set({ accountsOpen }),
-  openNewInstance: (newInstanceOpen) => set({ newInstanceOpen }),
+  openNewInstance: (newInstanceOpen, copySetupFrom) => set({ newInstanceOpen, copySetupFrom: copySetupFrom ?? null }),
   openDelete: (deleteFor) => set({ deleteFor }),
   openLogs: (logsFor) => set({ logsFor }),
 }));
@@ -373,12 +477,12 @@ export async function initLauncher() {
   await listen<{ instanceId: string; stage: string; done: number; total: number }>(
     "launch-progress",
     ({ payload: p }) =>
-      useLauncher.setState((s) => ({
+      useLauncher.setState((s) => statusOf(s.status, p.instanceId).state === "launching" ? ({
         status: {
           ...s.status,
           [p.instanceId]: { state: "launching", stage: p.stage, done: p.done, total: p.total },
         },
-      })),
+      }) : s),
   );
 
   await listen<{ downloaded: number; total: number | null }>("app-update-progress", ({ payload }) =>
@@ -399,13 +503,12 @@ export async function initLauncher() {
   );
 
   await listen<{ instanceId: string; code: number | null }>("game-exited", ({ payload: p }) => {
+    const stoppedByPlayer = requestedStops.delete(p.instanceId);
     useLauncher.setState((s) => ({
       status: { ...s.status, [p.instanceId]: IDLE },
-      // A non-zero exit right after launch usually means a crash.
-      error:
-        p.code !== null && p.code !== 0
-          ? t("Minecraft closed with exit code {code}. Open the logs to see why.", { code: p.code })
-          : s.error,
+      launchFailures: !stoppedByPlayer && p.code !== null && p.code !== 0
+        ? { ...s.launchFailures, [p.instanceId]: { kind: "exit", code: p.code } }
+        : s.launchFailures,
     }));
     refresh();
   });

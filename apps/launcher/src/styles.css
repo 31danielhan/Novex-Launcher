@@ -41,35 +41,37 @@
   color-scheme: dark;
 }
 
-/* Liquid glass: color themes put translucent, blurred surfaces over a soft colored backdrop.
-   --glow-* are the backdrop's three light sources. */
+/* Liquid glass shares the window tint, with thicker glass for floating panels. */
 :root[data-glass] {
-  --glass-alpha: 0.55;
-  --glass-edge: 0.65;
-  --glass-shine: 0.8;
-  --glow-alpha: 0.5;
-  --raised-alpha: 0.55;
+  --window-alpha: 0.67;
+  --glass-alpha: 0.44;
+  --glass-overlay-alpha: 0.83;
+  --glass-control-alpha: 0.47;
+  --glass-edge: 0.76;
+  --glass-shine: 0.88;
+  --glass-reflection: 0.24;
+  --glass-shadow: 0 7px 22px -10px rgb(34 47 63 / 0.23);
+  --glow-alpha: 0.36;
+  --raised-alpha: 0.64;
+  --muted: 75 85 99;
 }
 :root[data-glass][data-theme="dark"] {
-  --glass-alpha: 0.42;
-  --glass-edge: 0.09;
-  --glass-shine: 0.08;
-  --glow-alpha: 0.38;
-  --raised-alpha: 0.5;
+  --window-alpha: 0.75;
+  --glass-alpha: 0.55;
+  --glass-overlay-alpha: 0.88;
+  --glass-control-alpha: 0.52;
+  --glass-edge: 0.2;
+  --glass-shine: 0.26;
+  --glass-reflection: 0.08;
+  --glass-shadow: 0 8px 24px -10px rgb(0 0 0 / 0.6);
+  --glow-alpha: 0.32;
+  --raised-alpha: 0.67;
+  --muted: 174 186 199;
 }
 :root[data-palette="classic"] {
   --glow-1: 120 170 130;
   --glow-2: 170 185 195;
   --glow-3: 150 200 160;
-}
-/* Classic's glass is lighter: a faint backdrop and denser panels. */
-:root[data-glass][data-palette="classic"] {
-  --glow-alpha: 0.28;
-  --glass-alpha: 0.72;
-}
-:root[data-glass][data-palette="classic"][data-theme="dark"] {
-  --glow-alpha: 0.16;
-  --glass-alpha: 0.6;
 }
 :root[data-palette="pumpkin"] {
   --glow-1: 251 146 60;
@@ -310,7 +312,6 @@
     radial-gradient(40% 45% at 15% 20%, rgb(var(--glow-1) / var(--glow-alpha)), transparent 70%),
     radial-gradient(45% 50% at 85% 25%, rgb(var(--glow-2) / var(--glow-alpha)), transparent 70%),
     radial-gradient(50% 50% at 60% 90%, rgb(var(--glow-3) / var(--glow-alpha)), transparent 70%);
-  filter: blur(40px);
 }
 
 @layer base {
@@ -446,21 +447,73 @@
     transform: translateY(1px);
     box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.18);
   }
-  /* Surfaces that turn to glass in color themes. The :root[data-glass] prefix outranks the
-     bg-surface utility on the same element. */
-  :root[data-glass] .glass {
-    background-color: rgb(var(--surface) / var(--glass-alpha));
-    -webkit-backdrop-filter: blur(28px) saturate(170%);
-    backdrop-filter: blur(28px) saturate(170%);
+  :root[data-glass] :is(.glass, .glass-overlay, .home-library, .nvx-panel) {
+    background-color: rgb(var(--surface) / var(--glass-fill, var(--glass-alpha)));
+    background-image: linear-gradient(145deg, rgb(255 255 255 / var(--glass-reflection)), transparent 55%);
     border-color: rgb(255 255 255 / var(--glass-edge));
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / var(--glass-shine)),
-      var(--shadow);
+      inset 0 -1px 0 rgb(var(--line) / 0.08),
+      var(--glass-shadow);
   }
-  :root[data-glass] .glass .bg-raised,
+
+  :root[data-glass] :is(.glass, .glass-overlay) {
+    -webkit-backdrop-filter: blur(22px) saturate(135%);
+    backdrop-filter: blur(22px) saturate(135%);
+  }
+
+  :root[data-glass] :is(.glass-overlay, .launcher-dialog-panel) {
+    --glass-fill: var(--glass-overlay-alpha);
+  }
+
+  :root[data-glass] .launcher-header {
+    background: linear-gradient(180deg, rgb(var(--surface) / var(--glass-alpha)), transparent);
+  }
+
+  :root[data-glass] .glass-control,
+  :root[data-glass] .launcher-tab::before {
+    background-color: rgb(var(--surface) / var(--glass-control-alpha));
+    background-image: linear-gradient(170deg, rgb(255 255 255 / var(--glass-reflection)), transparent 70%);
+    border-color: rgb(255 255 255 / var(--glass-edge));
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / var(--glass-shine)),
+      0 2px 7px -4px rgb(var(--line) / 0.32);
+  }
+
+  :root[data-glass] button.glass-control:hover {
+    background-color: rgb(var(--surface) / var(--raised-alpha));
+  }
+
+  :root[data-glass] .glass-control:focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 2px;
+  }
+
+  :root[data-glass] :is(.glass, .glass-overlay) .bg-raised,
   :root[data-glass] .glass.bg-raised {
     background-color: rgb(var(--raised) / var(--raised-alpha));
   }
+
+  @media (prefers-reduced-transparency: reduce) {
+    :root[data-glass] {
+      --window-alpha: 1;
+      --glass-alpha: 1;
+      --glass-overlay-alpha: 1;
+      --glass-control-alpha: 1;
+      --glass-reflection: 0;
+      --raised-alpha: 1;
+    }
+
+    :root[data-glass] .backdrop {
+      display: none;
+    }
+
+    :root[data-glass] :is(.glass, .glass-overlay) {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
   /* The native macOS controls sit in the first 96px of the transparent header. */
   [data-platform="mac"] .launcher-header {
     padding-left: 6rem;
@@ -809,6 +862,147 @@ input[type="range"]:enabled:active {
 }
 .dashboard-instance-row[aria-pressed="true"] .dashboard-instance-check {
   opacity: 1;
+}
+
+/* The home artwork has its own foreground colors for both launcher themes. */
+.home-showcase {
+  display: grid;
+  gap: 0.625rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-feature {
+  --home-artwork: url("./assets/novex-aurora.jpg");
+  --fg: 251 248 244;
+  --muted: 217 221 230;
+  --danger: 255 160 150;
+  --success: 145 225 161;
+  display: flex;
+  align-items: flex-end;
+  min-height: clamp(23rem, 52vh, 34rem);
+  min-width: 0;
+  border: 1px solid rgb(var(--line) / 0.18);
+  border-radius: 1.25rem;
+  color: rgb(var(--fg));
+  background: #101929
+    linear-gradient(0deg, rgb(7 12 21 / 0.98), rgb(7 12 21 / 0.38) 57%, transparent 87%);
+  background-image:
+    linear-gradient(0deg, rgb(7 12 21 / 0.98), rgb(7 12 21 / 0.32) 58%, transparent 87%),
+    linear-gradient(90deg, rgb(7 12 21 / 0.45), transparent 72%),
+    var(--home-artwork);
+  background-position: center, center, 63% 48%;
+  background-size: cover;
+}
+
+.home-feature[data-version-family="1.21"] {
+  background-position: center, center, 63% 26%;
+}
+
+.home-feature-content {
+  width: min(100%, 39rem);
+  min-width: 0;
+  padding: clamp(1.25rem, 3.25vw, 2.75rem);
+}
+
+.home-library {
+  display: flex;
+  min-width: 0;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid rgb(var(--line) / 0.14);
+  border-radius: 1rem;
+  background: rgb(var(--surface) / 0.65);
+}
+
+.home-library-games {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 0.375rem;
+  padding: 0.125rem;
+  overflow-x: auto;
+}
+
+.home-game {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 2.875rem;
+  height: 2.875rem;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  color: rgb(var(--muted));
+}
+
+.home-game:hover,
+.home-game[aria-pressed="true"] {
+  background: rgb(var(--accent) / 0.1);
+  color: rgb(var(--fg));
+}
+
+.home-game[aria-pressed="true"] {
+  border-color: rgb(var(--accent) / 0.65);
+}
+
+.home-game:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: -2px;
+}
+
+.home-new-game {
+  border-color: rgb(var(--line) / 0.16);
+}
+
+@media (min-width: 640px) {
+  .home-showcase {
+    grid-template-columns: 4.125rem minmax(0, 1fr);
+  }
+
+  .home-library {
+    position: relative;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .home-library-games {
+    position: absolute;
+    inset: 0.5rem 0.375rem 3.875rem;
+    flex-direction: column;
+    align-items: center;
+    overflow: hidden auto;
+  }
+
+  .home-new-game {
+    grid-row: 2;
+    justify-self: center;
+  }
+}
+
+.home-setup-options {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  list-style: none;
+}
+
+.home-setup-options::-webkit-details-marker {
+  display: none;
+}
+
+details[open] > .home-setup-options svg {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-setup-options svg,
+  .home-feature button,
+  .home-game {
+    transition: transform 150ms var(--launcher-ease-out);
+  }
+  .home-feature button:enabled:active,
+  .home-game:active {
+    transform: scale(0.98);
+  }
 }
 
 @keyframes launcher-dialog-overlay-in {
